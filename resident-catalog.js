@@ -224,9 +224,20 @@ async function exportHorizontalSchedule(format,data,summary=false) {
     const bottom=printHeight-margin-(legend?scheduleLegendHeight(legend):0)-(data.signOff&&!summary?signOffHeight:0);
     const pages=[[]];
     let used=top;
-    for(const row of rows) {
-      if(used+row.height>bottom) {pages.push([]);used=top;}
-      pages.at(-1).push(row);used+=row.height;
+    for(const [index,row] of rows.entries()) {
+      const group=row.record.group;
+      const heading=!summary&&data.rowGroups?.[group];
+      const startsGroup=heading&&(index===0||group!==rows[index-1].record.group);
+      if(used+row.height+(startsGroup?residentPrint.header:0)>bottom) {
+        pages.push([]);
+        used=top;
+      }
+      if(heading&&(startsGroup||pages.at(-1).length===0)) {
+        pages.at(-1).push({groupHeading:heading,height:residentPrint.header});
+        used+=residentPrint.header;
+      }
+      pages.at(-1).push(row);
+      used+=row.height;
     }
     const images=[];
     for(const [i,page] of pages.entries()) {

@@ -70,6 +70,16 @@ function cloudTransaction(names,mode,action) {
   return run;
 }
 const cloudLogin=document.getElementById("cloud-login");
+const passwordInput=document.getElementById("cloud-password");
+const passwordToggle=document.getElementById("toggle-password");
+function showPassword(visible) {
+  passwordInput.type=visible?"text":"password";
+  const label=visible?"Hide password":"Show password";
+  passwordToggle.setAttribute("aria-label",label);
+  passwordToggle.title=label;
+}
+passwordToggle.onclick=()=>showPassword(passwordInput.type==="password");
+cloudLogin.addEventListener("reset",()=>showPassword(false));
 const cloudImport=document.getElementById("cloud-import");
 const cloudShell=document.querySelector(".shell");
 const cloudMessage=document.getElementById("cloud-login-message");

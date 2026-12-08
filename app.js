@@ -1125,3 +1125,12 @@ async function exportHubBackup() {
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+
+const sidebarToggle=document.getElementById("toggle-sidebar");
+sidebarToggle.onclick=()=>{
+  const sidebar=document.getElementById("hub-sidebar");
+  sidebar.hidden=!sidebar.hidden;
+  sidebar.closest(".shell").classList.toggle("menu-collapsed",sidebar.hidden);
+  sidebarToggle.setAttribute("aria-expanded",String(!sidebar.hidden));
+  sidebarToggle.textContent=sidebar.hidden?"Show menu":"Hide menu";
+};
