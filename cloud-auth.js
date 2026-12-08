@@ -1,0 +1,135 @@
+"use strict";
+const cloudProject="https://sjomyghgawyrtfegfbce.supabase.co";
+const cloudKey="sb_publishable_M2Ka_9hWapNgY5vP8X6J6w_Ec2vJrv-";
+const superadminEmail="vgpmh@admin.com";
+let accessToken="",revision=0,cloudQueue=Promise.resolve(),cloudReady=false,cloudWritable=false;
+
+async function cloudFetch(path,options={}) {
+  const response=await fetch(cloudProject+path,{...options,cache:"no-store",headers:{
+    apikey:cloudKey,"Content-Type":"application/json",
+    ...(accessToken?{Authorization:"Bearer "+accessToken}:{}),...options.headers
+  }});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok) {
+    const error=Error(data?.msg||data?.message||"Supabase could not complete this request.");
+    error.code=data?.code;
+    throw error;
+  }
+  return data;
+}
+const readCloudState=async()=>{
+  const [record]=await cloudFetch("/rest/v1/hub_state?id=eq.true&select=revision,data");
+  if(!record) throw Error("This account does not have superadmin access.");
+  return record;
+};
+async function restoreHub(data) {
+  const names=Array.from(database.objectStoreNames);
+  if(!names.every(name=>Array.isArray(data[name]))) throw Error("The backup does not contain every Hub database table.");
+  const cleaned=Object.fromEntries(names.map(name=>[name,data[name].map(record=>{
+    if(name!==otRequestStore||typeof record.pdf!=="string") return record;
+    const prefix="data:application/pdf;base64,";
+    if(!record.pdf.startsWith(prefix)) throw Error("An overtime PDF in the backup is invalid.");
+    return {...record,pdf:new Blob([Uint8Array.from(atob(record.pdf.slice(prefix.length)),char=>char.charCodeAt(0))],{type:"application/pdf"})};
+  })]));
+  await localTransact(names,"readwrite",async table=>{
+    await Promise.all(names.map(name=>request(table(name).clear())));
+    await Promise.all(names.flatMap(name=>cleaned[name].map(record=>request(table(name).add(record)))));
+  });
+}
+async function saveHub(data) {
+  revision=await cloudFetch("/rest/v1/rpc/save_hub_state",{method:"POST",body:JSON.stringify({expected_revision:revision,next_data:data})});
+}
+function cloudTransaction(names,mode,action) {
+  if(mode!=="readwrite") return localTransact(names,mode,action);
+  const run=cloudQueue.then(async()=>{
+    if(!cloudReady||!cloudWritable) throw Error("Sign in to save changes.");
+    const current=await readCloudState();
+    if(current.revision!==revision) {
+      await restoreHub(current.data);
+      revision=current.revision;
+      await refresh();
+      throw Error("The Hub was updated on another device. Review the refreshed schedule and try again.");
+    }
+    const result=await localTransact(names,mode,action);
+    try {
+      await saveHub(await hubSnapshot());
+    } catch(error) {
+      try {
+        const latest=await readCloudState();
+        await restoreHub(latest.data);
+        revision=latest.revision;
+      } catch {
+        await restoreHub(current.data);
+      }
+      await refresh();
+      throw Error("The Hub could not confirm this save. Review the schedule before retrying.");
+    }
+    return result;
+  });
+  cloudQueue=run.catch(()=>{});
+  return run;
+}
+const cloudLogin=document.getElementById("cloud-login");
+const cloudImport=document.getElementById("cloud-import");
+const cloudShell=document.querySelector(".shell");
+const cloudMessage=document.getElementById("cloud-login-message");
+const importMessage=document.getElementById("cloud-import-message");
+
+async function showCloudHub(data) {
+  await restoreHub(data);
+  cloudReady=true;
+  cloudWritable=true;
+  await refresh();
+  cloudLogin.hidden=true;
+  cloudImport.hidden=true;
+  cloudShell.hidden=false;
+}
+cloudLogin.onsubmit=async event=>{
+  event.preventDefault();
+  const button=cloudLogin.querySelector("button");
+  button.disabled=true;
+  cloudMessage.textContent="";
+  try {
+    const password=new FormData(cloudLogin).get("password");
+    const session=await cloudFetch("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email:superadminEmail,password})});
+    accessToken=session.access_token;
+    const record=await readCloudState();
+    revision=record.revision;
+    await openDatabase();
+    cloudLogin.reset();
+    if(Object.keys(record.data).length) await showCloudHub(record.data);
+    else {
+      cloudLogin.hidden=true;
+      cloudImport.hidden=false;
+    }
+  } catch(error) {
+    accessToken="";
+    cloudMessage.textContent=error.message;
+  } finally {button.disabled=false;}
+};
+cloudImport.onsubmit=async event=>{
+  event.preventDefault();
+  const button=cloudImport.querySelector("button");
+  button.disabled=true;
+  importMessage.textContent="";
+  try {
+    const file=cloudImport.elements.backup.files[0];
+    const backup=JSON.parse(await file.text());
+    if(backup.format!=="VGPMH-Hub") throw Error("Choose a VGPMH Hub backup.");
+    await restoreHub(backup.data);
+    await saveHub(backup.data);
+    await showCloudHub(backup.data);
+  } catch(error) {importMessage.textContent=error.message;}
+  finally {button.disabled=false;}
+};
+document.getElementById("cloud-signout").onclick=async()=>{
+  await cloudQueue;
+  if(database) {
+    await localTransact(Array.from(database.objectStoreNames),"readwrite",table=>Promise.all(
+      Array.from(database.objectStoreNames).map(name=>request(table(name).clear()))
+    ));
+    database.close();
+  }
+  accessToken="";
+  location.reload();
+};
