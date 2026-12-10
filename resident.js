@@ -176,7 +176,7 @@ function drawResidentSchedule(model,locked) {
   root.innerHTML='<div class="tools schedule-tools"><label>Saved resident month and year<select id="resident-month">'+
     months.map(item=>option(item.id,monthLabel(item),month.id)).join("")+'</select></label>'+
     '<div class="tools"><button id="resident-add" class="primary">＋ Add Doctor</button>'+
-    '<button id="resident-pdf">Export Resident Schedule PDF</button><button id="resident-png">Export Resident Schedule PNG</button></div></div>'+
+    '<button id="resident-pdf">Export Resident Schedule PDF</button><button id="resident-pdf-codes">Export PDF with Codes</button><button id="resident-png">Export Resident Schedule PNG</button></div></div>'+
      '<section class="paper">'+scheduleHeading(month,"RESIDENT ON DUTY")+
     '<p class="working-days-heading">'+workingDaysHeading(working)+'</p>'+
     '<div class="table-wrap resident-scroll" tabindex="0" role="region" aria-label="Scrollable resident duty schedule">'+
@@ -223,13 +223,14 @@ function drawResidentSchedule(model,locked) {
     openResidentCell(month,date,doctor,codes,cellById.get(residentCellId(date,doctor.id)));
   };
   for(const section of ["schedule","summary"]) {
-    for(const format of ["pdf","png"]) {
+    for(const type of section==="summary"?["pdf","png"]:["pdf","pdf-codes","png"]) {
       const slug=section==="summary"?"resident-summary-":"resident-";
-      $("#"+slug+format).onclick=async e=>{
+      $("#"+slug+type).onclick=async e=>{
+      const coded=type==="pdf-codes",format=coded?"pdf":type;
         const button=e.currentTarget;button.disabled=true;
         try {
           const saved=await residentSnapshotForExport(month.id,format==="pdf"&&section==="schedule");
-          await exportHorizontalSchedule(format,saved,section==="summary");
+          await exportHorizontalSchedule(format,{...saved,coded},section==="summary");
           notify("Resident "+section+" "+format.toUpperCase()+" exported.");
         } catch(error){report(error);}
         finally{button.disabled=false;}

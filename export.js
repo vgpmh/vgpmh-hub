@@ -72,6 +72,16 @@ function drawExportHeading(ctx,logos,month,module,summary) {
   ctx.fillText(module,mid,72);
 }
 const scheduleLegendColumns=4;
+const exportCodes={A8:"14",A:"22",P:"23",N:"24",A12:"33",P12:"34",A16:"27",P16:"32",X:"1"};
+const printedCode=(code,coded)=>coded?(exportCodes[code]??code):code;
+function codedLegend(used,definitions) {
+  return schedulePdfLegend([...Object.keys(exportCodes),"A24","OB",...used],definitions)
+    .map(entry=>{
+      const [code,...label]=entry.label.split(" = ");
+      if(code==="A8") return {label:"14 = 8 AM – 5 PM"};
+      return Object.hasOwn(exportCodes,code)?{label:exportCodes[code]+" = "+label.join(" = ")}:entry;
+    });
+}
 function schedulePdfLegend(used,definitions=codeList) {
   const shifts=new Map(definitions.map(shift=>[shift.code,shift]));
   const defaults=new Map(codes.map(shift=>[shift.code,shift]));
@@ -146,7 +156,7 @@ function renderPage(month,days,page,logos,height,scale) {
             ctx.fillRect(x,top,cellWidth,entryHeight);
             text("Dr. "+displayName(docMap.get(entry.doctorId)),x+3,top+6.5,{size:9,width:65});
             text(entry.specialtyId,x+88,top+6.5,{size:9,width:32,align:"center"});
-            text(codeMap.get(entry.codeId)?.code||"",x+cellWidth-4,top+6.5,{size:9,width:22,align:"right",bold:true,color:codeMap.get(entry.codeId)?.code==="X"?"#8c9a92":undefined});
+            text(printedCode(codeMap.get(entry.codeId)?.code||"",page.coded),x+cellWidth-4,top+6.5,{size:9,width:22,align:"right",bold:true,color:codeMap.get(entry.codeId)?.code==="X"?"#8c9a92":undefined});
           });
         }
         box(x,y,cellWidth,weekHeight(week));
@@ -218,7 +228,7 @@ async function createPdf(images) {
   append("trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n");
   return new Blob(chunks,{type:"application/pdf"});
 }
-async function exportSchedule(section,format,month,grid,days,totals) {
+async function exportSchedule(section,format,month,grid,days,totals,coded=false) {
   const logos=await Promise.all([imageAsset("pgas.png"),imageAsset("vgpmh.png")]);
   const scale=3508/printWidth;
   const isSummary=section==="summary";
@@ -227,9 +237,9 @@ async function exportSchedule(section,format,month,grid,days,totals) {
   if(format==="pdf") {
     const images=[];
     const signOff=isSummary?[]:await pdfSignatories("specialist");
-    const legend=isSummary?null:schedulePdfLegend([...days.values()].flat().map(entry=>codeMap.get(entry?.codeId)?.code));
+    const legend=isSummary?null:(coded?codedLegend:schedulePdfLegend)([...days.values()].flat().map(entry=>codeMap.get(entry?.codeId)?.code));
     const pages=isSummary?summaryPages(rows):calendarPages(grid,days,scheduleLegendHeight(legend)+(signOff.length?signOffHeight:0));
-    if(legend) for(const page of pages) page.legend=legend;
+    if(legend) for(const page of pages) Object.assign(page,{legend,coded});
     if(signOff.length) pages[pages.length-1].signOff=signOff;
     for(const page of pages) {
       const canvas=renderPage(month,days,page,logos,printHeight,scale);
@@ -248,7 +258,7 @@ async function exportSchedule(section,format,month,grid,days,totals) {
   }
   const url=URL.createObjectURL(blob), link=document.createElement("a");
   const name=isSummary?"VGPMH-Duty-Summary-":"VGPMH-Duty-Schedule-";
-  link.href=url;link.download=name+month.id+"."+format;
+  link.href=url;link.download=name+month.id+(coded?"-with-codes":"")+"."+format;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }

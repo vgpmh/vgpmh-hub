@@ -319,7 +319,7 @@ function drawSchedule(entries) {
       }).join("")+'</div>';
   });
   main.insertAdjacentHTML("beforeend",'<div class="tools schedule-tools"><label>Saved month and year<select id="month-picker">'+monthList.map(m=>option(m.id,monthLabel(m),month.id)).join("")+'</select></label>'+
-    '<div class="tools"><button id="schedule-pdf">Schedule PDF</button><button id="schedule-png">Schedule PNG</button></div></div>'+
+    '<div class="tools"><button id="schedule-pdf">Schedule PDF</button><button id="schedule-pdf-codes">Export PDF with Codes</button><button id="schedule-png">Schedule PNG</button></div></div>'+
      '<section class="paper">'+scheduleHeading(month,"MEDICAL SPECIALISTS")+
     '<p class="working-days-heading">'+workingDaysHeading(scheduleWorkingDays(month))+'</p>'+
     '<div class="calendar-wrap"><div class="calendar">'+weekdays.map(day=>'<div class="weekday">'+day+'</div>').join("")+cells.join("")+'</div></div></section>'+
@@ -330,11 +330,12 @@ function drawSchedule(entries) {
   $("#month-picker").onchange=e=>{selectedMonth=e.target.value;refresh().catch(report);};
   for(const day of main.querySelectorAll(".day[data-date]")) day.onclick=()=>openDay(day.dataset.date).catch(report);
   for(const section of ["schedule","summary"]) {
-    for(const format of ["pdf","png"]) $("#"+section+"-"+format).onclick=async e=>{
+    for(const type of section==="summary"?["pdf","png"]:["pdf","pdf-codes","png"]) $("#"+section+"-"+type).onclick=async e=>{
+      const coded=type==="pdf-codes",format=coded?"pdf":type;
       const button=e.currentTarget;
       button.disabled=true;
       try {
-        await exportSchedule(section,format,month,grid,rowsByDate,totals);
+        await exportSchedule(section,format,month,grid,rowsByDate,totals,coded);
         notify((section==="schedule"?"Schedule ":"Summary ")+format.toUpperCase()+" exported.");
       } catch(error){report(error);}
       finally {button.disabled=false;}

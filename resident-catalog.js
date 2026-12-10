@@ -186,7 +186,7 @@ function residentPrintPage(data,rows,height,scale,logos,summary=false,signOff=fa
     row.cells.forEach((cell,i)=>{
       const x=margin+nameWidth+i*width;
       box(x,y,width,row.height);
-      label(cell.code||"X",x+width/2,y+row.height/2,9,{max:width-3,color:!cell.code||cell.code==="X"?"#8c9a92":undefined});
+      label(printedCode(cell.code||"X",data.coded),x+width/2,y+row.height/2,9,{max:width-3,color:!cell.code||cell.code==="X"?"#8c9a92":undefined});
     });
     box(totalX,y,totalWidth,row.height,"#f0f3f1");
     label(row.hours,totalX+totalWidth/2,y+row.height/2,10,{max:totalWidth-5});
@@ -220,7 +220,7 @@ async function exportHorizontalSchedule(format,data,summary=false) {
   const logos=await Promise.all([imageAsset("pgas.png"),imageAsset("vgpmh.png")]);
   let blob;
   if(format==="pdf") {
-    const legend=summary?null:schedulePdfLegend(data.rows.flatMap(row=>row.cells.map(cell=>cell.code)),data.legendCodes);
+    const legend=summary?null:(data.coded?codedLegend:schedulePdfLegend)(data.rows.flatMap(row=>row.cells.map(cell=>cell.code)),data.legendCodes);
     const bottom=printHeight-margin-(legend?scheduleLegendHeight(legend):0)-(data.signOff&&!summary?signOffHeight:0);
     const pages=[[]];
     let used=top;
@@ -261,7 +261,7 @@ async function exportHorizontalSchedule(format,data,summary=false) {
     blob=await toBlob(residentPrintPage(data,pngRows,height,safeScale,logos,summary),"image/png");
   }
   const url=URL.createObjectURL(blob), link=document.createElement("a");
-  link.href=url;link.download=data.filename+(summary?"Summary":"Schedule")+"-"+data.month.id+"."+format;
+  link.href=url;link.download=data.filename+(summary?"Summary":"Schedule")+"-"+data.month.id+(data.coded?"-with-codes":"")+"."+format;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }

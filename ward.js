@@ -287,7 +287,7 @@ async function drawWard(token,config=wardConfig) {
   root.innerHTML='<div class="tools schedule-tools"><label>Saved month and year<select id="ward-month">'+
     months.map(item=>option(item.id,monthLabel(item),month.id)).join("")+'</select></label>'+
     '<div class="tools"><button id="ward-add" class="primary">＋ Add Staff</button>'+
-    '<button id="ward-pdf">Export '+html(config.exportLabel)+' Schedule PDF</button><button id="ward-png">Export '+html(config.exportLabel)+' Schedule PNG</button></div></div>'+
+    '<button id="ward-pdf">Export '+html(config.exportLabel)+' Schedule PDF</button><button id="ward-pdf-codes">Export PDF with Codes</button><button id="ward-png">Export '+html(config.exportLabel)+' Schedule PNG</button></div></div>'+
     '<section class="paper">'+scheduleHeading(month,config.heading)+
     '<p class="working-days-heading">'+workingDaysHeading(working)+'</p>'+
     '<div class="table-wrap resident-scroll" tabindex="0" role="region" aria-label="Scrollable duty schedule">'+
@@ -313,7 +313,8 @@ async function drawWard(token,config=wardConfig) {
     const {wardStaff:id,wardDate:date}=button.dataset;
     wardEditCell(month,date,staffById.get(id),cells.get(wardCellId(date,id,config.id)),config);
   };
-  for(const format of ["pdf","png"]) $("#ward-"+format).onclick=async event=>{
+  for(const type of ["pdf","pdf-codes","png"]) $("#ward-"+type).onclick=async event=>{
+      const coded=type==="pdf-codes",format=coded?"pdf":type;
     const button=event.currentTarget;
     button.disabled=true;
     try {
@@ -321,8 +322,12 @@ async function drawWard(token,config=wardConfig) {
       if(saved.month?.id!==month.id) throw Error("This schedule is no longer available.");
       const signOff=format==="pdf"?await pdfSignatories(config.id):null;
       const schedule=wardSchedule(saved);
-      const rows=schedule.rows.map(row=>row.post?{...row,name:row.name+" · "+row.post}:row);
-      await exportHorizontalSchedule(format,{...schedule,rows,signOff});
+      const rows=schedule.rows.map(row=>{
+        const name=row.post?row.name+" · "+row.post:row.name;
+        const cells=coded&&usesAdminA8(config)?row.cells.map(cell=>cell.code==="A"?{...cell,code:"A8"}:cell):row.cells;
+        return {...row,name,cells};
+      });
+      await exportHorizontalSchedule(format,{...schedule,rows,signOff,coded});
       notify(config.label+" schedule "+format.toUpperCase()+" exported.");
     } catch(error){report(error);}
     finally{button.disabled=false;}
@@ -524,3 +529,8 @@ registerDashboardSchedule(securityConfig.id,async date=>{
 });
 registerDashboardSchedule(institutionalConfig.id,date=>wardDashboardFeed(date,institutionalConfig));
 registerDashboardSchedule(institutionalWardConfig.id,date=>wardDashboardFeed(date,institutionalWardConfig));
+
+function usesAdminA8(config) {
+  return config.parent==="Admin"&&!config.encoder&&
+    ![securityConfig.id,institutionalConfig.id,institutionalWardConfig.id].includes(config.id);
+}
