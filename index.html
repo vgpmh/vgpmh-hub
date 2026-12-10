@@ -5,7 +5,20 @@
 <meta name="apple-mobile-web-app-title" content="VGPMH Hub"><link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css"><script defer src="holidays.js"></script><script defer src="working-days.js"></script><script defer src="db.js"></script><script defer src="export.js"></script><script defer src="dashboard.js"></script><script defer src="resident.js"></script><script defer src="resident-catalog.js"></script><script defer src="ward-seed.js"></script><script defer src="ward.js"></script><script defer src="signatories.js"></script><script defer src="overtime.js"></script><script defer src="overtime-export.js"></script><script defer src="app.js"></script>
 <script defer src="cloud-auth.js"></script></head><body>
-<form id="cloud-login" class="panel cloud-access"><img src="vgpmh.png" alt="" width="64" height="64"><h1>VGPMH Hub</h1><p>Superadmin sign-in</p><label>Login<input value="vgpmh.admin.com" readonly autocomplete="username"></label><div><label for="cloud-password">Password</label><div class="password-field"><input id="cloud-password" name="password" type="password" autocomplete="current-password" required><button type="button" id="toggle-password" aria-label="Show password" title="Show password">&#128065;</button></div></div><button class="primary">Sign in</button><p id="cloud-login-message" role="alert"></p></form><form id="cloud-import" class="panel cloud-access" hidden><h1>Import VGPMH Hub</h1><p>Choose the backup exported from your local Hub.</p><label>Hub backup<input name="backup" type="file" accept=".json,application/json" required></label><button class="primary">Import Hub</button><p id="cloud-import-message" role="alert"></p></form>
+<form id="cloud-login" class="panel cloud-access"><img src="vgpmh.png" alt="" width="64" height="64"><h1>VGPMH Hub</h1><p>Superadmin sign-in</p><label>Login<input value="vgpmh.admin.com" readonly autocomplete="username"></label><div><label for="cloud-password">Password</label><div class="password-field"><input id="cloud-password" name="password" type="password" autocomplete="current-password" required><button type="button" id="toggle-password" aria-label="Show password" title="Show password">&#128065;</button></div></div><button class="primary">Sign in</button><p id="cloud-login-message" role="alert"></p></form><section class="login-staffing" aria-labelledby="login-staffing-date">
+  <h2 id="login-staffing-date"><time datetime="2026-12-10">Thursday, December 10, 2026</time></h2>
+  <div class="metrics">
+    <div class="metric"><strong>233</strong><span>Total Employees</span></div>
+    <div class="metric"><strong>140</strong><span>Total Personnel on Duty</span></div>
+    <div class="metric"><strong>1</strong><span>On leave</span></div>
+    <div class="metric"><strong>0</strong><span>Official business</span></div>
+  </div>
+  <div class="metrics category-metrics">
+    <div class="metric"><strong>60</strong><span>Total Medical</span></div>
+    <div class="metric"><strong>92</strong><span>Total Nurses</span></div>
+    <div class="metric"><strong>81</strong><span>Total Admin</span></div>
+  </div>
+</section><form id="cloud-import" class="panel cloud-access" hidden><h1>Import VGPMH Hub</h1><p>Choose the backup exported from your local Hub.</p><label>Hub backup<input name="backup" type="file" accept=".json,application/json" required></label><button class="primary">Import Hub</button><p id="cloud-import-message" role="alert"></p></form>
 <div class="shell" hidden>
 <aside class="sidebar" id="hub-sidebar"><div class="brand"><img src="vgpmh.png" alt=""><div><strong>VGPMH Hub</strong></div></div>
 <nav aria-label="Main modules">

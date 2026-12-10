@@ -123,4 +123,4 @@ dialog{width:min(580px,calc(100vw - 28px));max-height:90vh;border:1px solid var(
   .daily-verse blockquote { font-size: 15px; }
 }
 
-[hidden]{display:none!important}.cloud-access{max-width:430px;margin:8vh auto;padding:28px;display:grid;gap:14px;width:calc(100% - 32px)}.cloud-access p{margin:0}.password-field{display:flex;gap:6px}.password-field input{flex:1;min-width:0}.password-field button{min-width:44px}
+[hidden]{display:none!important}.cloud-access{max-width:430px;margin:8vh auto;padding:28px;display:grid;gap:14px;width:calc(100% - 32px)}.cloud-access p{margin:0}#cloud-login{margin-bottom:24px}#cloud-login[hidden]+.login-staffing{display:none}.login-staffing{width:min(1100px,calc(100% - 32px));margin:0 auto 32px}.login-staffing h2{font-size:18px;margin:0 0 12px}@media(max-width:540px){.login-staffing .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}.password-field{display:flex;gap:6px}.password-field input{flex:1;min-width:0}.password-field button{min-width:44px}

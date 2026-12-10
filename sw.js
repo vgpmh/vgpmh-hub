@@ -1,5 +1,5 @@
 
-const VERSION="vgpmh-cloud-4";
+const VERSION="vgpmh-cloud-5";
 const ASSETS=["./","index.html","db.js","app.js","cloud-auth.js","export.js","holidays.js","working-days.js","dashboard.js","resident.js","resident-catalog.js","ward-seed.js","ward.js","signatories.js","overtime.js","overtime-export.js","ot-form-styles.xml","ot-form-theme.xml","ot-form-drawing.xml","ot-form-logo.png","style.css","vgpmh.png","pgas.png","icon192.png","icon512.png","manifest.webmanifest"];
 
 async function cacheApplication() {
