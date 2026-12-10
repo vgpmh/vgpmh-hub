@@ -185,7 +185,7 @@ function residentPrintPage(data,rows,height,scale,logos,summary=false,signOff=fa
     row.lines.forEach((name,i)=>label(name,margin+8,y+row.height/2+(i-(row.lines.length-1)/2)*lineHeight,10,{align:"left",max:nameWidth-15}));
     row.cells.forEach((cell,i)=>{
       const x=margin+nameWidth+i*width;
-      box(x,y,width,row.height);
+      box(x,y,width,row.height,data.dutyRoles?.[cell.dutyRole]?.color);
       label(printedCode(cell.code||"X",data.coded),x+width/2,y+row.height/2,9,{max:width-3,color:!cell.code||cell.code==="X"?"#8c9a92":undefined});
     });
     box(totalX,y,totalWidth,row.height,"#f0f3f1");
@@ -256,9 +256,10 @@ async function exportHorizontalSchedule(format,data,summary=false) {
         [{groupHeading:groups[group],height:residentPrint.header},row]:[row];
     }):rows;
     const body=pngRows.length?pngRows.reduce((height,row)=>height+row.height,0):residentPrint.minRow;
-    const height=top+body+margin;
+    const legend=data.dutyRoles?Object.values(data.dutyRoles):null;
+    const height=top+body+margin+(legend?scheduleLegendHeight(legend):0);
     const safeScale=Math.min(scale,32000/height,Math.sqrt(100000000/(height*printWidth)));
-    blob=await toBlob(residentPrintPage(data,pngRows,height,safeScale,logos,summary),"image/png");
+    blob=await toBlob(residentPrintPage(data,pngRows,height,safeScale,logos,summary,false,legend),"image/png");
   }
   const url=URL.createObjectURL(blob), link=document.createElement("a");
   link.href=url;link.download=data.filename+(summary?"Summary":"Schedule")+"-"+data.month.id+(data.coded?"-with-codes":"")+"."+format;

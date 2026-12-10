@@ -230,6 +230,13 @@ function wardDutyForDate(model,date) {
     person:staff.get(cell.staffId),group:roster.get(cell.staffId)?.group,record:roster.get(cell.staffId),code:cell.code
   })).filter(row=>row.person?.active&&row.group).sort((a,b)=>(wardDutyOrder[a.code]??3)-(wardDutyOrder[b.code]??3)||wardOrder(a.person,b.person));
 }
+const hasWardDutyRoles=config=>[wardConfig.id,obGynConfig.id,pediatricConfig.id,"group:RespiratoryWard"].includes(config.id);
+const wardDutyRoles={
+  escort:{label:"Escort Nurse",color:"#f5c4db"},
+  medicating:{label:"Medicating Nurse",color:"#ffd2a4"},
+  charge:{label:"Charge Nurse",color:"#d3edbe"},
+  training:{label:"Training/Seminar",color:"#d9dde0"}
+};
 function wardSchedule(model) {
   const days=dateGrid(model.month).filter(Boolean);
   const staff=index(model.staff), cells=index(model.cells);
@@ -241,7 +248,10 @@ function wardSchedule(model) {
     compareEmploymentStatus(staff.get(a.staffId),staff.get(b.staffId))||a.order-b.order).map(record=>{
     const item=staff.get(record.staffId);
     const name=fullName(item)+(item?.teamLead?" (TL)":"");
-    const assignments=days.map(date=>({code:cells.get(wardCellId(date,record.staffId,model.config.id))?.code||""}));
+    const assignments=days.map(date=>{
+      const cell=cells.get(wardCellId(date,record.staffId,model.config.id));
+      return {code:cell?.code||"",dutyRole:cell?.dutyRole};
+    });
     const hours=assignments.reduce((sum,cell)=>sum+creditedScheduleHours(cell.code,wardShiftHours(cell.code)),0);
     return {record,name,post:model.config.post?.(item,record),cells:assignments,hours,excess:dutyHoursBalance(hours,working.hours)};
   });
@@ -327,7 +337,8 @@ async function drawWard(token,config=wardConfig) {
         const cells=coded&&usesAdminA8(config)?row.cells.map(cell=>cell.code==="A"?{...cell,code:"A8"}:cell):row.cells;
         return {...row,name,cells};
       });
-      await exportHorizontalSchedule(format,{...schedule,rows,signOff,coded});
+      const dutyRoles=format==="png"&&hasWardDutyRoles(config)?wardDutyRoles:null;
+      await exportHorizontalSchedule(format,{...schedule,rows,signOff,coded,dutyRoles});
       notify(config.label+" schedule "+format.toUpperCase()+" exported.");
     } catch(error){report(error);}
     finally{button.disabled=false;}
@@ -470,12 +481,18 @@ function wardEditCell(month,date,person,assignment,config) {
   modal(fullName(person),'<p class="muted">'+dateLabel(date)+'</p>'+
     form('<label>Schedule code<select name="code">'+option("","No schedule code",assignment?.code||"")+
       [...choices].map(([code,label])=>option(code,label,assignment?.code)).join("")+
-      '</select></label>',"Save Assignment",false,nextDate?
+      '</select></label>'+(hasWardDutyRoles(config)?
+        '<label>Duty role (PNG export)<select name="dutyRole">'+option("","No color",assignment?.dutyRole||"")+
+        Object.entries(wardDutyRoles).map(([id,role])=>option(id,role.label,assignment?.dutyRole)).join("")+
+        '</select></label>':""),"Save Assignment",false,nextDate?
         '<button type="submit" data-next-day>Save and Next Day</button>':""));
   const nextButton=$("[data-next-day]",dialog);
   if(nextButton) $(".dialog-actions",dialog).append(nextButton);
   bindForm(async (data,submitter)=>{
     const code=data.get("code");
+    const dutyRole=hasWardDutyRoles(config)?data.get("dutyRole"):"";
+    if(dutyRole&&!Object.hasOwn(wardDutyRoles,dutyRole)) throw Error("Choose a duty role from the list.");
+    if(dutyRole&&!code) throw Error("Choose a schedule code before assigning a duty role.");
     if(code&&!choices.has(code)) throw Error("Choose a schedule code from the list.");
     await transact([wardRosterStore,wardCellsStore,otLockStore],"readwrite",async table=>{
       const roster=await request(table(wardRosterStore).get(wardRosterId(wardMonthKey(month),person.id)));
@@ -484,7 +501,7 @@ function wardEditCell(month,date,person,assignment,config) {
       await ensureUnlockedDuty(table,wardCellsStore,id);
       if(!code){await request(cells.delete(id));return;}
       const current=await request(cells.get(id)),now=new Date().toISOString();
-      await request(cells.put({id,monthId:wardMonthKey(month),staffId:person.id,date,code,created:current?.created||now,updated:now}));
+      await request(cells.put({id,monthId:wardMonthKey(month),staffId:person.id,date,code,...(dutyRole?{dutyRole}:{}),created:current?.created||now,updated:now}));
     });
     const advance=nextDate&&submitter===nextButton&&dialog.open;
     dialog.close();
