@@ -167,6 +167,7 @@ async function refresh() {
   if(scheduleHubs.includes(view)){drawScheduleHub(view);return;}
   if(view==="Working Days"){drawWorkingDays();return;}
   if(view===overtimeView){await drawOvertime(token);return;}
+  if(view==="Daily Census"||view==="ER Census"){await drawCensus(token,view==="Daily Census");return;}
   if(view==="Leave"){await drawLeave(token);return;}
   if(view==="Employees"){drawEmployees();return;}
   if(view==="Resident on Duty"){await drawResident(token);return;}
@@ -174,14 +175,15 @@ async function refresh() {
   if(!monthList.some(month=>month.id===selectedMonth)) selectedMonth=monthList[0]?.id||"";
   const id=view==="Dashboard"?selectedDate.slice(0,7):selectedMonth;
   const onDashboard=view==="Dashboard";
-  const [entries,schedules,residentDoctorCount,alerts]=await Promise.all([
+  const [entries,schedules,residentDoctorCount,alerts,census]=await Promise.all([
     id?byMonth(id):[],
     onDashboard?dashboardScheduleGroups(selectedDate):[],
     onDashboard?transact([residentDoctorsStore],"readonly",table=>request(table(residentDoctorsStore).count())):0,
-    onDashboard?dashboardScheduleAlerts(id):[]
+    onDashboard?dashboardScheduleAlerts(id):[],
+    onDashboard?censusHistory():null
   ]);
   if(token!==drawId) return;
-  if(onDashboard) drawDashboard(entries,schedules,residentDoctorCount,alerts);
+  if(onDashboard) drawDashboard(entries,schedules,residentDoctorCount,alerts,census);
   else drawSchedule(entries);
 }
 const changed=async message=>{channel.postMessage("change");await refresh();notify(message);};
@@ -211,7 +213,7 @@ main.addEventListener("click",event=>{
   const button=event.target.closest("[data-open-view]");
   if(button) navigateView(button.dataset.openView,button.dataset.scheduleMonth,button.hasAttribute("data-missing-schedule")).catch(report);
 });
-function drawDashboard(entries,schedules,residentDoctorCount,alerts) {
+function drawDashboard(entries,schedules,residentDoctorCount,alerts,census) {
   const groups=employeeGroups();
   const employeeTotals={Medical:0,Nursing:0,Admin:0};
   const categoryFor=id=>employeeTabPlacements.get(id)||employeeCategory(groups.get(id));
@@ -256,16 +258,27 @@ function drawDashboard(entries,schedules,residentDoctorCount,alerts) {
       (dutyCards.length?'<div class="metrics category-metrics">'+metricCards(dutyCards)+'</div>':"")+
       (content||'<p class="muted">No personnel on duty on this date.</p>')+'</section>';
   }).join("");
-  const metrics=[[totalEmployees,"Total Employees"],[personnel.size,"Total Personnel on Duty"],[leave.length,"On leave"],[official.length,"Official business"]];
+  const dutyCardsByDepartment=scheduleHubs.map(hub=>{
+    const ids=new Set(hub==="Medical"?duty.map(item=>"specialist:"+item.doctorId):[]);
+    for(const section of schedules.filter(section=>section.parent===hub)) {
+      for(const group of section.groups) for(const person of group.people) ids.add(person.id);
+    }
+    return [ids.size,hub+" on duty"];
+  });
+  const absenceCards=[[leave.length,"On leave"],[official.length,"Official business"]];
   const employeeCards=[[employeeTotals.Medical,"Total Medical"],[employeeTotals.Nursing,"Total Nurses"],[employeeTotals.Admin,"Total Admin"]];
 
 
   main.innerHTML=page("Dashboard","Today · "+dateLabel(today()),'<div class="tools"><label>Duty date<input id="duty-date" type="date" value="'+selectedDate+'"></label><button id="today">Today</button><button id="export-public-schedules">Export public schedules</button><button id="export-hub-backup">Export Hub backup</button></div>')+
-    renderScheduleAlerts(selectedDate.slice(0,7),alerts)+'<h2>'+dateLabel(selectedDate)+'</h2><div class="metrics">'+metricCards(metrics)+'</div>'+
-    '<div class="metrics category-metrics" role="group" aria-label="Employee totals by category">'+metricCards(employeeCards)+'</div>'+
-    dutySections+
+    renderScheduleAlerts(selectedDate.slice(0,7),alerts)+'<h2>'+dateLabel(selectedDate)+'</h2><div class="metrics workforce-totals">'+metricCards([[totalEmployees,"Total Employees"]])+'</div>'+
+    '<div class="metrics category-metrics workforce-departments" role="group" aria-label="Employee totals by category">'+metricCards(employeeCards)+'</div>'+
+    '<div class="metrics workforce-totals">'+metricCards([[personnel.size,"Total Personnel on Duty"]])+'</div>'+
+    '<div class="metrics category-metrics workforce-departments" role="group" aria-label="Personnel on duty by department">'+metricCards(dutyCardsByDepartment)+'</div>'+
+    '<div class="metrics workforce-absences">'+metricCards(absenceCards)+'</div>'+
+    dashboardCensus(census.get("daily:"+selectedDate)??{},{beds:authorizedBeds(census,selectedDate)})+dutySections+
     (official.length?'<div class="groups dash-absence"><section class="panel group"><h3>Official Business</h3><ul>'+
       official.map(row).join("")+'</ul></section></div>':"");
+  $("#open-daily-census").onclick=event=>{event.stopPropagation();censusDate=selectedDate;navigateView("Daily Census").catch(report);};
   bindDutySections(main);
   $("#duty-date").onchange=e=>{if(e.target.value){selectedDate=e.target.value;refresh().catch(report);}};
   $("#export-hub-backup").onclick=()=>exportHubBackup().catch(report);

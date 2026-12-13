@@ -123,4 +123,27 @@ dialog{width:min(580px,calc(100vw - 28px));max-height:90vh;border:1px solid var(
   .daily-verse blockquote { font-size: 15px; }
 }
 
+.ward-role-legend{display:flex;flex-wrap:wrap;gap:8px 18px;list-style:none;padding:0;margin:14px 0 0}
+.ward-role-legend li{display:flex;align-items:center;gap:6px}
+.ward-role-legend span{width:13px;height:13px;border-radius:3px;border:1px solid #71847a}
+.ward-coverage-gaps{margin-top:14px;color:#872b31}
+
+.ward-coverage-destination{display:block;font-size:9px;line-height:1.15;overflow-wrap:anywhere}
+
+.census-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px;margin-bottom:16px}.census-fields input{width:100%}.census-warning{color:#872b31;background:#fbe9eb;padding:10px 14px;border-radius:7px}.census-dashboard{margin:16px 0}.census-dashboard .metrics{margin-bottom:0}#census-opd{margin:12px 0}#census-opd:disabled{opacity:.55}
+
+.census-dashboard .census-total{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;margin:0 0 14px}.census-total span:first-child{font-weight:700}.census-dashboard .census-ward-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:600px){.census-dashboard .census-ward-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.workforce-totals{grid-template-columns:minmax(0,1fr)}.workforce-totals .metric{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap}.workforce-absences{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+.workforce-departments .metric{text-align:left}
+
+.opd-census-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:0}
+.opd-census-breakdown div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#f2f6f3;border:1px solid var(--line);border-radius:8px}
+.opd-census-breakdown dt{font-size:13px;overflow-wrap:anywhere}
+.opd-census-breakdown dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.opd-census-status{background:#edf3ee;border-radius:12px;padding:3px 9px}
+
+.census-dashboard .census-over-capacity,.census-dashboard .census-over-capacity span{color:#a32936}
+
 [hidden]{display:none!important}.cloud-access{max-width:430px;margin:8vh auto;padding:28px;display:grid;gap:14px;width:calc(100% - 32px)}.cloud-access p{margin:0}#cloud-login{margin-bottom:24px}#cloud-login[hidden]+.login-staffing{display:none}.login-staffing{width:min(1100px,calc(100% - 32px));margin:0 auto 32px}.login-staffing h2{font-size:18px;margin:0 0 12px}@media(max-width:540px){.login-staffing .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}.password-field{display:flex;gap:6px}.password-field input{flex:1;min-width:0}.password-field button{min-width:44px}

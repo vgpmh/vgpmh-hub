@@ -23,7 +23,7 @@ function drawScheduleHub(hub) {
       '<strong>'+html(module.label)+'</strong><span aria-hidden="true">›</span></button>').join("")+'</div>':
     '<section class="empty"><h2>No schedules yet</h2></section>');
 }
-const wardConfig={station:wardStationId,id:"ward",label:wardModule,groups:wardGroups,heading:"MEDICAL / SURGICAL WARD",
+const wardConfig={station:wardStationId,id:"ward",label:wardModule,parent:"Nursing",groups:wardGroups,heading:"MEDICAL / SURGICAL WARD",
   filename:"VGPMH-Medical-Surgical-Ward-",exportLabel:"Ward",eligible:person=>person.stationId===wardStationId&&Object.hasOwn(wardGroups,person.group)};
 const radiologyConfig={
   id:"group:RadiologicTechnologists",view:"group:RadiologicTechnologists",label:"Radiology Department",
@@ -214,7 +214,10 @@ async function wardSnapshot(preferred=wardMonth,config=wardConfig) {
     const month=months.find(item=>item.id===preferred)||months[0];
     const [roster,cells]=month?await Promise.all([wardRosterStore,wardCellsStore].map(store=>
       request(table(store).index("month").getAll(wardMonthKey(month))))):[[],[]];
-    return {staff,months,month,roster,cells,config};
+    const incoming=month&&config.parent==="Nursing"?
+      (await request(table(wardCellsStore).getAll())).filter(cell=>cell.coveringModule===config.id&&
+        cell.date.slice(0,7)===month.id):[];
+    return {staff,months,month,roster,cells,config,incoming,sourceMonths:index(savedMonths)};
   });
 }
 const wardDutyOrder={A12:0,A:1,P12:2};
@@ -226,8 +229,8 @@ function wardDutyForDate(model,date) {
   if(model.month?.id!==date.slice(0,7)) return [];
   const roster=index(model.roster.map(row=>({...row,id:row.staffId})));
   const staff=index(model.staff);
-  return model.cells.filter(cell=>cell.date===date&&wardShiftHours(cell.code)>0).map(cell=>({
-    person:staff.get(cell.staffId),group:roster.get(cell.staffId)?.group,record:roster.get(cell.staffId),code:cell.code
+  return [...model.cells.filter(cell=>!cell.coveringModule),...model.incoming].filter(cell=>cell.date===date&&wardShiftHours(cell.code)>0).map(cell=>({
+    person:staff.get(cell.staffId),group:cell.coveringModule?"temporaryCoverage":roster.get(cell.staffId)?.group,record:roster.get(cell.staffId),code:cell.code
   })).filter(row=>row.person?.active&&row.group).sort((a,b)=>(wardDutyOrder[a.code]??3)-(wardDutyOrder[b.code]??3)||wardOrder(a.person,b.person));
 }
 const hasWardDutyRoles=config=>[wardConfig.id,obGynConfig.id,pediatricConfig.id,"group:RespiratoryWard"].includes(config.id);
@@ -235,13 +238,15 @@ const wardDutyRoles={
   escort:{label:"Escort Nurse",color:"#f5c4db"},
   medicating:{label:"Medicating Nurse",color:"#ffd2a4"},
   charge:{label:"Charge Nurse",color:"#d3edbe"},
-  training:{label:"Training/Seminar",color:"#d9dde0"}
+  training:{label:"Training/Seminar",color:"#d9dde0"},
+  woundCare:{label:"Wound Care Nurse",color:"#d9c9f4"}
 };
 function wardSchedule(model) {
   const days=dateGrid(model.month).filter(Boolean);
   const staff=index(model.staff), cells=index(model.cells);
   const working=scheduleWorkingDays(model.month);
-  const rowGroups=wardRosterGroups(model.config,model.roster);
+  const rowGroups={...wardRosterGroups(model.config,model.roster)};
+  if(model.incoming.length) rowGroups.temporaryCoverage="Temporary Coverage";
   const groupOrder=Object.keys(rowGroups);
   const rows=model.roster.slice().sort((a,b)=>
     groupOrder.indexOf(a.group)-groupOrder.indexOf(b.group)||
@@ -250,11 +255,19 @@ function wardSchedule(model) {
     const name=fullName(item)+(item?.teamLead?" (TL)":"");
     const assignments=days.map(date=>{
       const cell=cells.get(wardCellId(date,record.staffId,model.config.id));
-      return {code:cell?.code||"",dutyRole:cell?.dutyRole};
+      return {code:cell?.code||"",dutyRole:cell?.dutyRole,coveringModule:cell?.coveringModule};
     });
     const hours=assignments.reduce((sum,cell)=>sum+creditedScheduleHours(cell.code,wardShiftHours(cell.code)),0);
     return {record,name,post:model.config.post?.(item,record),cells:assignments,hours,excess:dutyHoursBalance(hours,working.hours)};
   });
+  const coverageRows=Map.groupBy(model.incoming,cell=>cell.monthId+"|"+cell.staffId);
+  for(const coverage of coverageRows.values()) {
+    const id=coverage[0].staffId;
+    const incoming=new Map(coverage.map(cell=>[cell.date,cell]));
+    rows.push({record:{staffId:id,group:"temporaryCoverage"},name:fullName(staff.get(id)),cells:days.map(date=>({
+      code:incoming.get(date)?.code||"",dutyRole:incoming.get(date)?.dutyRole,sourceId:incoming.get(date)?.id
+    })),hours:"—",excess:"—"});
+  }
   return {month:model.month,days,rows,working,rowGroups,module:model.config.heading,nameHeading:"NAME",filename:model.config.filename,pdfRowHeight:26};
 }
 async function drawWard(token,config=wardConfig) {
@@ -272,6 +285,7 @@ async function drawWard(token,config=wardConfig) {
     return;
   }
   const staffById=index(staff), cells=index(model.cells), groups=employeeGroups();
+  const incomingById=index(model.incoming);
   const {days,rows,working,rowGroups}=wardSchedule(model);
   const borderRows=Object.keys(rowGroups).map(group=>{
     const people=rows.filter(row=>row.record.group===group);
@@ -280,16 +294,28 @@ async function drawWard(token,config=wardConfig) {
     return '<tbody>'+groupRow+people.map(row=>{
       const id=row.record.staffId;
       const name=html(row.name);
-      const heading=groups.has(staffById.get(id)?.group)?
+      const heading=group!=="temporaryCoverage"&&groups.has(staffById.get(id)?.group)?
         '<button type="button" class="schedule-person" data-edit-staff="'+html(id)+'" aria-label="'+
         html('Edit '+row.name+(row.post?', '+row.post:''))+'"><span class="schedule-person-label">'+name+'</span>'+
         (row.post?'<small>'+html(row.post)+'</small>':'')+'</button>':name;
       return '<tr><th scope="row" class="resident-name">'+heading+'</th>'+
         row.cells.map((cell,i)=>{
-          const date=days[i],isLocked=locked.has(wardCellId(date,id,config.id));
-          return '<td'+(isLocked?' class="ot-duty-locked" title="'+otLockedMessage+'"':'')+'><button type="button" data-ward-staff="'+html(id)+'" data-ward-date="'+date+
-            '" aria-label="'+html(row.name+", "+dateLabel(date)+(cell.code?", "+cell.code:"")+(isLocked?", OT locked":""))+
-            '"'+(isLocked?" disabled":"")+'>'+rosterCellMark(cell.code)+'</button></td>';
+          const date=days[i],isLocked=locked.has(cell.sourceId||wardCellId(date,id,config.id));
+          const role=hasWardDutyRoles(config)?wardDutyRoles[cell.dutyRole]:null;
+          const destination=scheduleModuleEntries().find(module=>module.id===cell.coveringModule)?.label;
+          const mark=rosterCellMark(cell.code)+(destination?'<small class="ward-coverage-destination">→ '+html(destination)+'</small>':"");
+          const label=[role?.label,destination&&"Covering "+destination].filter(Boolean).join(" · ");
+          const background=role?' style="background-color:'+role.color+'"':"";
+          if(group==="temporaryCoverage") {
+            if(!cell.sourceId) return "<td></td>";
+            const coverageLabel=[row.name,dateLabel(date),cell.code,role?.label,isLocked?"OT locked":null].filter(Boolean).join(", ");
+            return '<td'+background+(isLocked?' class="ot-duty-locked" title="'+otLockedMessage+'"':'')+
+              '><button type="button" data-coverage-source="'+html(cell.sourceId)+'" aria-label="'+html(coverageLabel)+'"'+
+              (isLocked?" disabled":"")+'>'+mark+'</button></td>';
+          }
+          return '<td'+background+(isLocked?' class="ot-duty-locked" title="'+otLockedMessage+'"':'')+'><button type="button" data-ward-staff="'+html(id)+'" data-ward-date="'+date+
+            '" aria-label="'+html(row.name+", "+dateLabel(date)+(cell.code?", "+cell.code:"")+(label?", "+label:"")+(isLocked?", OT locked":""))+
+            '"'+(isLocked?" disabled":"")+'>'+mark+'</button></td>';
         }).join("")+
         '<td class="resident-total">'+row.hours+'</td>'+dutyBalanceCell(row.excess,"ward-excess")+'</tr>';
     }).join("")+'</tbody>';
@@ -306,8 +332,11 @@ async function drawWard(token,config=wardConfig) {
     Number(date.slice(-2))+'</th>').join("")+'<th scope="col" class="resident-total">Total <small>(h)</small></th><th scope="col" class="resident-total">Excess <small>(h)</small></th></tr></thead>'+
     borderRows+dailyShiftSummary(days,Object.entries(rowGroups).map(([group,label])=>({
       label,people:rows.filter(row=>row.record.group===group)
-    })),(row,date,index)=>row.cells[index].code)+'</table></div>'+
+    })),(row,date,index)=>row.cells[index].coveringModule?"":row.cells[index].code)+'</table></div>'+
     (!rows.length?'<p class="muted resident-empty">Choose Add Staff to select or create an employee.</p>':"")+
+    (hasWardDutyRoles(config)?'<ul class="ward-role-legend" aria-label="Duty role colors">'+
+      Object.values(wardDutyRoles).map(role=>'<li><span style="background-color:'+role.color+'"></span>'+html(role.label)+'</li>').join("")+'</ul>':"")+
+    (config.parent==="Nursing"?wardCoverageNotice(model,days):"")+
     '</section>';
   const scroll=$(".resident-scroll",root);
   if(wardScroll.id===wardMonthKey(month)) scroll.scrollLeft=wardScroll.left;
@@ -323,6 +352,18 @@ async function drawWard(token,config=wardConfig) {
     const {wardStaff:id,wardDate:date}=button.dataset;
     wardEditCell(month,date,staffById.get(id),cells.get(wardCellId(date,id,config.id)),config);
   };
+  for(const button of root.querySelectorAll("[data-coverage-source]")) button.onclick=()=>{
+    const assignment=incomingById.get(button.dataset.coverageSource);
+    const source=model.sourceMonths.get(assignment.monthId);
+    const sourceId=source?.moduleId||"ward";
+    const sourceConfig=sourceId==="ward"?wardConfig:groupSchedules.get(sourceId);
+    if(!source||!sourceConfig) {
+      report(Error("The nurse’s original schedule is unavailable."));
+      return;
+    }
+    wardEditCell({...source,storageId:source.id,id:source.calendarId||assignment.date.slice(0,7)},
+      assignment.date,staffById.get(assignment.staffId),assignment,sourceConfig,config);
+  };
   for(const type of ["pdf","pdf-codes","png"]) $("#ward-"+type).onclick=async event=>{
       const coded=type==="pdf-codes",format=coded?"pdf":type;
     const button=event.currentTarget;
@@ -333,7 +374,11 @@ async function drawWard(token,config=wardConfig) {
       const signOff=format==="pdf"?await pdfSignatories(config.id):null;
       const schedule=wardSchedule(saved);
       const rows=schedule.rows.map(row=>{
-        const name=row.post?row.name+" · "+row.post:row.name;
+        const coverage=row.cells.flatMap((cell,i)=>{
+          const target=scheduleModuleEntries().find(module=>module.id===cell.coveringModule);
+          return target?[Number(schedule.days[i].slice(-2))+" → "+target.label]:[];
+        });
+        const name=[row.name,row.post,coverage.length?"Covering "+coverage.join(", "):""].filter(Boolean).join(" · ");
         const cells=coded&&usesAdminA8(config)?row.cells.map(cell=>cell.code==="A"?{...cell,code:"A8"}:cell):row.cells;
         return {...row,name,cells};
       });
@@ -465,11 +510,14 @@ function wardCreateStaff(month,config) {
     '<p class="muted">This schedule has no configured employee groups.</p>',"Continue",!choices.length));
   bindForm(data=>open(choices[Number(data.get("group"))]));
 }
-function wardEditCell(month,date,person,assignment,config) {
+function wardEditCell(month,date,person,assignment,config,receivingConfig) {
+  const showRoles=hasWardDutyRoles(config)||(receivingConfig&&hasWardDutyRoles(receivingConfig));
   const days=dateGrid(month).filter(Boolean);
-  const nextDate=days[days.indexOf(date)+1];
+  const nextDate=receivingConfig?null:days[days.indexOf(date)+1];
   const shifts=codeList.filter(shift=>shift.code!=="X"&&(shift.active||shift.code===assignment?.code))
     .sort((a,b)=>a.code.localeCompare(b.code,undefined,{numeric:true}));
+  const destinations=config.parent==="Nursing"&&person.group==="Nurses"?
+    scheduleModuleEntries().filter(module=>module.parent==="Nursing"&&module.id!==config.id):[];
   const choices=new Map(shifts.map(shift=>[
     shift.code,shift.code+" · "+(isCreditedAbsence(shift.code)?(wardCodeLabels[shift.code]||shift.description+" · "+creditedScheduleHours(shift.code,shift.hours)+" credited hours"):
       shift.description+" · "+shift.hours+" h")+(shift.active?"":" (inactive)")
@@ -481,27 +529,44 @@ function wardEditCell(month,date,person,assignment,config) {
   modal(fullName(person),'<p class="muted">'+dateLabel(date)+'</p>'+
     form('<label>Schedule code<select name="code">'+option("","No schedule code",assignment?.code||"")+
       [...choices].map(([code,label])=>option(code,label,assignment?.code)).join("")+
-      '</select></label>'+(hasWardDutyRoles(config)?
+      '</select></label>'+(showRoles?
         '<label>Duty role (PNG export)<select name="dutyRole">'+option("","No color",assignment?.dutyRole||"")+
         Object.entries(wardDutyRoles).map(([id,role])=>option(id,role.label,assignment?.dutyRole)).join("")+
+        '</select></label>':"")+(destinations.length?
+        '<label>Temporary coverage for this shift<select name="coveringModule">'+
+        option("","Home station",assignment?.coveringModule||"")+
+        destinations.map(module=>option(module.id,module.label,assignment?.coveringModule)).join("")+
         '</select></label>':""),"Save Assignment",false,nextDate?
         '<button type="submit" data-next-day>Save and Next Day</button>':""));
   const nextButton=$("[data-next-day]",dialog);
   if(nextButton) $(".dialog-actions",dialog).append(nextButton);
   bindForm(async (data,submitter)=>{
     const code=data.get("code");
-    const dutyRole=hasWardDutyRoles(config)?data.get("dutyRole"):"";
+    const dutyRole=showRoles?data.get("dutyRole"):assignment?.dutyRole||"";
+    const coveringModule=destinations.length?data.get("coveringModule"):"";
+    if(coveringModule&&!destinations.some(module=>module.id===coveringModule)) throw Error("Choose a nursing station from the list.");
+    if(coveringModule&&!wardShiftHours(code)) throw Error("Choose a working shift for temporary coverage.");
     if(dutyRole&&!Object.hasOwn(wardDutyRoles,dutyRole)) throw Error("Choose a duty role from the list.");
     if(dutyRole&&!code) throw Error("Choose a schedule code before assigning a duty role.");
     if(code&&!choices.has(code)) throw Error("Choose a schedule code from the list.");
-    await transact([wardRosterStore,wardCellsStore,otLockStore],"readwrite",async table=>{
+    await transact([wardRosterStore,wardCellsStore,wardMonthStore,otLockStore],"readwrite",async table=>{
       const roster=await request(table(wardRosterStore).get(wardRosterId(wardMonthKey(month),person.id)));
       if(!roster||!dateGrid(month).includes(date)) throw Error("This staff member or date is not on the roster.");
       const cells=table(wardCellsStore), id=wardCellId(date,person.id,config.id);
       await ensureUnlockedDuty(table,wardCellsStore,id);
       if(!code){await request(cells.delete(id));return;}
+      if(coveringModule) {
+        const receiving=await request(table(wardMonthStore).get(wardStoredId({id:coveringModule},month.id)));
+        if(!receiving) throw Error("Create the receiving station’s schedule for this month first.");
+      }
+      if(wardShiftHours(code)>0&&destinations.length) {
+        const all=await request(cells.getAll());
+        const overlaps=all.some(other=>other.id!==id&&other.staffId===person.id&&
+          (coveringModule||other.coveringModule)&&wardShiftsOverlap({date,code},other));
+        if(overlaps) throw Error("This nurse already has an overlapping shift. Edit the original shift to transfer its coverage.");
+      }
       const current=await request(cells.get(id)),now=new Date().toISOString();
-      await request(cells.put({id,monthId:wardMonthKey(month),staffId:person.id,date,code,...(dutyRole?{dutyRole}:{}),created:current?.created||now,updated:now}));
+      await request(cells.put({id,monthId:wardMonthKey(month),staffId:person.id,date,code,...(dutyRole?{dutyRole}:{}),...(coveringModule?{coveringModule}:{}),created:current?.created||now,updated:now}));
     });
     const advance=nextDate&&submitter===nextButton&&dialog.open;
     dialog.close();
@@ -518,7 +583,7 @@ function wardEditCell(month,date,person,assignment,config) {
 async function wardDashboardFeed(date,config) {
   const model=await wardSnapshot(date.slice(0,7),config);
   const duty=wardDutyForDate(model,date);
-  return Object.entries(wardRosterGroups(config,model.roster)).map(([group,label])=>({
+  return Object.entries({...wardRosterGroups(config,model.roster),...(model.incoming.some(cell=>cell.date===date)?{temporaryCoverage:"Temporary Coverage"}:{})}).map(([group,label])=>({
     hideMetric:(config.encoder&&group==="unassigned")||(config===institutionalConfig&&group==="Unassigned"),
     label:(config===institutionalWardConfig||config===institutionalConfig)&&group!=="Unassigned"?
       "Institutional Worker "+label:label,category:config.dashboardCategory,totalLabel:config.dashboardCategory?"Total "+config.dashboardCategory:undefined,people:duty.filter(item=>item.group===group).map(({person,code,record})=>({
@@ -550,4 +615,38 @@ registerDashboardSchedule(institutionalWardConfig.id,date=>wardDashboardFeed(dat
 function usesAdminA8(config) {
   return config.parent==="Admin"&&!config.encoder&&
     ![securityConfig.id,institutionalConfig.id,institutionalWardConfig.id].includes(config.id);
+}
+
+function wardShiftInterval(cell) {
+  if(!wardShiftHours(cell.code)) return null;
+  const shift=codeList.find(item=>item.code===cell.code);
+  const start=Date.parse(cell.date+"T"+(shift?.start||"00:00")+":00Z");
+  if(!shift?.end) return [start,start+86400000];
+  const end=Date.parse(cell.date+"T"+shift.end+":00Z")+(shift.next?86400000:0);
+  return [start,end];
+}
+function wardShiftsOverlap(first,second) {
+  const a=wardShiftInterval(first),b=wardShiftInterval(second);
+  return a&&b&&a[0]<b[1]&&b[0]<a[1];
+}
+function wardCoverageNotice(model,days) {
+  const gaps=days.flatMap(date=>{
+    const home=model.cells.filter(cell=>cell.date===date);
+    if(!home.length||home.some(cell=>!cell.coveringModule&&wardShiftHours(cell.code)>0)) return [];
+    const incoming=model.incoming.filter(cell=>wardShiftHours(cell.code)&&
+      ["A12","P12"].some(code=>wardShiftsOverlap({date,code},cell)));
+    if(!incoming.length) return [dateLabel(date)+" · No duty coverage"];
+    const intervals=incoming.map(wardShiftInterval).filter(Boolean).sort((a,b)=>a[0]-b[0]);
+    return [["A12","Day"],["P12","Night"]].flatMap(([code,label])=>{
+      const [start,end]=wardShiftInterval({date,code});
+      let coveredUntil=start;
+      for(const [from,to] of intervals) {
+        if(from>coveredUntil) break;
+        coveredUntil=Math.max(coveredUntil,to);
+      }
+      return coveredUntil>=end?[]:[dateLabel(date)+" · "+label+" shift has uncovered hours"];
+    });
+  });
+  return gaps.length?'<details class="ward-coverage-gaps"><summary>Coverage gaps ('+gaps.length+')</summary><ul>'+
+    gaps.map(gap=>'<li>'+html(gap)+'</li>').join("")+'</ul></details>':"";
 }

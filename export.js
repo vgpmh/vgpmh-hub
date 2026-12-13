@@ -4,6 +4,21 @@ const printWidth=960, printHeight=960*210/297, margin=22, titleHeight=91;
 const scheduleBaselineHeight=16;
 const weekdaysHeight=20, dayHeight=17, entryHeight=13, summaryRow=17;
 const cellWidth=(printWidth-2*margin)/7;
+function printedAtPht() {
+  return new Intl.DateTimeFormat("en-PH",{
+    dateStyle:"medium",timeStyle:"medium",timeZone:"Asia/Manila"
+  }).format(new Date())+" PHT";
+}
+function drawScheduleFooter(ctx,height,printedAt) {
+  if(!printedAt) return;
+  ctx.save();
+  ctx.font="9px Arial";
+  ctx.fillStyle="#4d6259";
+  ctx.textAlign="left";
+  ctx.textBaseline="middle";
+  ctx.fillText("This is system generated · Printed "+printedAt,margin,height-10);
+  ctx.restore();
+}
 function imageAsset(url) {
   const image=new Image();
   image.src=url;
@@ -194,6 +209,7 @@ function renderPage(month,days,page,logos,height,scale) {
       text(position,left,y+69,{size:10,width:columnWidth-17});
     }
   }
+  drawScheduleFooter(ctx,height,page.printedAt);
   return canvas;
 }
 const toBlob=(canvas,type,quality)=>new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("Could not render export.")),type,quality));
@@ -232,6 +248,7 @@ async function exportSchedule(section,format,month,grid,days,totals,coded=false)
   const logos=await Promise.all([imageAsset("pgas.png"),imageAsset("vgpmh.png")]);
   const scale=3508/printWidth;
   const isSummary=section==="summary";
+  const printedAt=printedAtPht();
   const rows=isSummary?totals.map((row,i)=>[i+1,...row]):[];
   let blob;
   if(format==="pdf") {
@@ -242,7 +259,7 @@ async function exportSchedule(section,format,month,grid,days,totals,coded=false)
     if(legend) for(const page of pages) Object.assign(page,{legend,coded});
     if(signOff.length) pages[pages.length-1].signOff=signOff;
     for(const page of pages) {
-      const canvas=renderPage(month,days,page,logos,printHeight,scale);
+      const canvas=renderPage(month,days,{...page,printedAt},logos,printHeight,scale);
       const jpeg=await toBlob(canvas,"image/jpeg",.98);
       images.push({data:await jpeg.arrayBuffer(),width:canvas.width,height:canvas.height});
       canvas.width=1;
@@ -254,7 +271,7 @@ async function exportSchedule(section,format,month,grid,days,totals,coded=false)
       scheduleBaselineHeight+weekdaysHeight+weeks.reduce((sum,week)=>sum+weekHeight(week),0);
     const height=titleHeight+bodyHeight+margin;
     const safeScale=Math.min(scale,32000/height,Math.sqrt(100000000/(height*printWidth)));
-    blob=await toBlob(renderPage(month,days,{weeks,rows,summary:isSummary},logos,height,safeScale),"image/png");
+    blob=await toBlob(renderPage(month,days,{weeks,rows,summary:isSummary,printedAt},logos,height,safeScale),"image/png");
   }
   const url=URL.createObjectURL(blob), link=document.createElement("a");
   const name=isSummary?"VGPMH-Duty-Summary-":"VGPMH-Duty-Schedule-";

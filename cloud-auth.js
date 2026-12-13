@@ -24,8 +24,8 @@ const readCloudState=async()=>{
 };
 async function restoreHub(data) {
   const names=Array.from(database.objectStoreNames);
-  if(!names.every(name=>Array.isArray(data[name]))) throw Error("The backup does not contain every Hub database table.");
-  const cleaned=Object.fromEntries(names.map(name=>[name,data[name].map(record=>{
+  if(!names.every(name=>Array.isArray(data[name])||(name===censusStore&&data[name]===undefined))) throw Error("The backup does not contain every Hub database table.");
+  const cleaned=Object.fromEntries(names.map(name=>[name,(data[name]??[]).map(record=>{
     if(name!==otRequestStore||typeof record.pdf!=="string") return record;
     const prefix="data:application/pdf;base64,";
     if(!record.pdf.startsWith(prefix)) throw Error("An overtime PDF in the backup is invalid.");
@@ -70,6 +70,11 @@ function cloudTransaction(names,mode,action) {
   return run;
 }
 const cloudLogin=document.getElementById("cloud-login");
+const loginCensus=document.getElementById("login-census");
+const loginCensusDate="2026-12-13";
+loginCensus.innerHTML='<h2>Census snapshot · <time datetime="'+loginCensusDate+'">'+
+  html(dateLabel(loginCensusDate))+'</time></h2>'+
+  dashboardCensus({wardB:40,pedia:40},{showLink:false});
 const passwordInput=document.getElementById("cloud-password");
 const passwordToggle=document.getElementById("toggle-password");
 function showPassword(visible) {
@@ -96,7 +101,7 @@ async function showCloudHub(data) {
 }
 cloudLogin.onsubmit=async event=>{
   event.preventDefault();
-  const button=cloudLogin.querySelector("button");
+  const button=cloudLogin.querySelector("button.primary");
   button.disabled=true;
   cloudMessage.textContent="";
   try {

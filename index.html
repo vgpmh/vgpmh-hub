@@ -3,7 +3,7 @@
 <title>VGPMH Hub</title><meta name="theme-color" content="#174638">
 <link rel="icon" href="vgpmh.png"><link rel="apple-touch-icon" href="icon192.png">
 <meta name="apple-mobile-web-app-title" content="VGPMH Hub"><link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css"><script defer src="holidays.js"></script><script defer src="working-days.js"></script><script defer src="db.js"></script><script defer src="export.js"></script><script defer src="dashboard.js"></script><script defer src="resident.js"></script><script defer src="resident-catalog.js"></script><script defer src="ward-seed.js"></script><script defer src="ward.js"></script><script defer src="signatories.js"></script><script defer src="overtime.js"></script><script defer src="overtime-export.js"></script><script defer src="app.js"></script>
+<link rel="stylesheet" href="style.css"><script defer src="holidays.js"></script><script defer src="working-days.js"></script><script defer src="db.js"></script><script defer src="export.js"></script><script defer src="dashboard.js"></script><script defer src="resident.js"></script><script defer src="resident-catalog.js"></script><script defer src="ward-seed.js"></script><script defer src="ward.js"></script><script defer src="signatories.js"></script><script defer src="overtime.js"></script><script defer src="overtime-export.js"></script><script defer src="census.js"></script><script defer src="app.js"></script>
 <script defer src="cloud-auth.js"></script></head><body>
 <form id="cloud-login" class="panel cloud-access"><img src="vgpmh.png" alt="" width="64" height="64"><h1>VGPMH Hub</h1><p>Superadmin sign-in</p><label>Login<input value="vgpmh.admin.com" readonly autocomplete="username"></label><div><label for="cloud-password">Password</label><div class="password-field"><input id="cloud-password" name="password" type="password" autocomplete="current-password" required><button type="button" id="toggle-password" aria-label="Show password" title="Show password">&#128065;</button></div></div><button class="primary">Sign in</button><p id="cloud-login-message" role="alert"></p></form><section class="login-staffing" aria-labelledby="login-staffing-date">
   <h2 id="login-staffing-date"><time datetime="2026-12-10">Thursday, December 10, 2026</time></h2>
@@ -18,7 +18,7 @@
     <div class="metric"><strong>92</strong><span>Total Nurses</span></div>
     <div class="metric"><strong>81</strong><span>Total Admin</span></div>
   </div>
-</section><form id="cloud-import" class="panel cloud-access" hidden><h1>Import VGPMH Hub</h1><p>Choose the backup exported from your local Hub.</p><label>Hub backup<input name="backup" type="file" accept=".json,application/json" required></label><button class="primary">Import Hub</button><p id="cloud-import-message" role="alert"></p></form>
+<div id="login-census"></div></section><form id="cloud-import" class="panel cloud-access" hidden><h1>Import VGPMH Hub</h1><p>Choose the backup exported from your local Hub.</p><label>Hub backup<input name="backup" type="file" accept=".json,application/json" required></label><button class="primary">Import Hub</button><p id="cloud-import-message" role="alert"></p></form>
 <div class="shell" hidden>
 <aside class="sidebar" id="hub-sidebar"><div class="brand"><img src="vgpmh.png" alt=""><div><strong>VGPMH Hub</strong></div></div>
 <nav aria-label="Main modules">
@@ -28,6 +28,8 @@
 <button data-view="Nursing"><span aria-hidden="true">▤</span> Nursing</button>
 <button data-view="Admin"><span aria-hidden="true">▥</span> Admin</button>
 <button data-view="Request for OT Pay" data-signatories="off"><span aria-hidden="true">▤</span> Request for OT Pay</button>
+<button data-view="ER Census" data-signatories="off"><span aria-hidden="true">&#128657;</span> ER Census</button>
+<button data-view="Daily Census" data-signatories="off"><span aria-hidden="true">&#128197;</span> Daily Census</button>
 <button data-view="Leave" data-signatories="off"><span aria-hidden="true">▤</span> Leave</button>
 <button data-view="Employees" data-signatories="off"><span aria-hidden="true">♙</span> Employees</button>
 </nav><div class="sidebar-foot">Valentina Galido Plaza<br>Memorial Hospital<details class="scripture-credits"><summary>Scripture credits</summary><p>Scripture taken from the Holy Bible, New International Version®, NIV®. Copyright © 1973, 1978, 1984, 2011 by Biblica, Inc.® Used by permission. All rights reserved worldwide.</p></details></div></aside>

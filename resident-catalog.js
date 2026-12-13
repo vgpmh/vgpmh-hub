@@ -186,7 +186,7 @@ function residentPrintPage(data,rows,height,scale,logos,summary=false,signOff=fa
     row.cells.forEach((cell,i)=>{
       const x=margin+nameWidth+i*width;
       box(x,y,width,row.height,data.dutyRoles?.[cell.dutyRole]?.color);
-      label(printedCode(cell.code||"X",data.coded),x+width/2,y+row.height/2,9,{max:width-3,color:!cell.code||cell.code==="X"?"#8c9a92":undefined});
+      label(printedCode(cell.code||(row.record.group==="temporaryCoverage"?"":"X"),data.coded),x+width/2,y+row.height/2,9,{max:width-3,color:!cell.code||cell.code==="X"?"#8c9a92":undefined});
     });
     box(totalX,y,totalWidth,row.height,"#f0f3f1");
     label(row.hours,totalX+totalWidth/2,y+row.height/2,10,{max:totalWidth-5});
@@ -211,9 +211,11 @@ function residentPrintPage(data,rows,height,scale,logos,summary=false,signOff=fa
       label(position,left,y+69,10,{align:"left",max:columnWidth-17});
     });
   }
+  drawScheduleFooter(ctx,height,data.printedAt);
   return canvas;
 }
 async function exportHorizontalSchedule(format,data,summary=false) {
+  data={...data,printedAt:printedAtPht()};
   const rows=summary?residentPrintRows(data.totals.map(values=>({name:values[1],values})),monthlySummaryWidths[1]):residentPrintRows(data.rows,undefined,format==="pdf"?data.pdfRowHeight:undefined);
   const scale=3508/printWidth;
   const top=titleHeight+residentPrint.header+(data.working&&!summary?16:0);

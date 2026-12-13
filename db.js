@@ -24,7 +24,7 @@ function openDatabase() {
   op.onupgradeneeded=()=>{
     const db=op.result,tx=op.transaction;
     for(const name of [...stores,"Staff","EmployeeGroups","NurseStations","AdminSections","Departments","SecurityPosts",
-      ...residentStores,wardMonthStore,wardRosterStore,wardCellsStore,signatoryStore,holidayStore,otRequestStore,otLockStore]) {
+      ...residentStores,wardMonthStore,wardRosterStore,wardCellsStore,signatoryStore,holidayStore,otRequestStore,otLockStore,censusStore]) {
       db.createObjectStore(name,{keyPath:"id"});
     }
     for(const name of ["DutyAssignments",residentRosterStore,residentAssignmentsStore,wardRosterStore,wardCellsStore,otRequestStore,otLockStore]) {
