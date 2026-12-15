@@ -92,7 +92,7 @@ async function exportOvertime(date,employees) {
       '<definedName name="_xlnm.Print_Titles" localSheetId="0">\'OT Request\'!$12:$13</definedName></definedNames></workbook>',
     "xl/_rels/workbook.xml.rels":'<Relationships xmlns="'+otPackageRelationships+'">'+
       relationship("rId1","worksheet","worksheets/sheet1.xml")+relationship("rId2","styles","styles.xml")+relationship("rId3","theme","theme/theme1.xml")+'</Relationships>',
-    "xl/styles.xml":styles,"xl/theme/theme1.xml":theme,"xl/worksheets/sheet1.xml":sheet.xml,
+    "xl/styles.xml":styles.replace(/<fonts\b[\s\S]*?<\/fonts>/,fonts=>fonts.replace(/<sz val="[^"]*"\s*\/>/g,'<sz val="12"/>').replace(/<name val="[^"]*"\s*\/>/g,'<name val="Times New Roman"/>').replace(/<scheme[^>]*\/>/g,"")),"xl/theme/theme1.xml":theme,"xl/worksheets/sheet1.xml":sheet.xml,
     "xl/drawings/drawing1.xml":drawing,"xl/media/ot-logo.png":logo,
     "xl/worksheets/_rels/sheet1.xml.rels":'<Relationships xmlns="'+otPackageRelationships+'">'+
       relationship("rId1","drawing","../drawings/drawing1.xml")+'</Relationships>',
@@ -110,10 +110,11 @@ async function buildOvertimePdf(date,employees,generatedDate) {
   const widths=[150,133,190,128,145,170];
   const headers=["NAME","POSITION / DESIGNATION","SPECIFIC PERIOD OF OVERTIME\n(Date & Time Reference)",
     "REMUNERATION FOR OVERTIME SERVICES\n(CTO / Overtime Pay)","PURPOSE","EXPECTED OUTPUT"];
-  const pages=[],scale=2.5,lineHeight=13;
+  const pages=[],scale=1.5,lineHeight=16;
+  const bodyFont=(12*printWidth/841.8898)+"px \"Times New Roman\", serif";
   let canvas,ctx,y;
-  function center(value,top,size,bold=false) {
-    ctx.font=(bold?"bold ":"")+size+"px Arial";
+  function center(value,top,bold=false) {
+    ctx.font=(bold?"bold ":"")+bodyFont;
     ctx.textAlign="center";
     ctx.fillText(value,printWidth/2,top);
     ctx.textAlign="left";
@@ -130,12 +131,12 @@ async function buildOvertimePdf(date,employees,generatedDate) {
     });
   }
   function row(values,bold=false) {
-    ctx.font=(bold?"bold ":"")+"11px Arial";
+    ctx.font=(bold?"bold ":"")+bodyFont;
     const contents=values.map((value,i)=>wrap(value,widths[i]-12));
     const height=Math.max(30,...contents.map(lines=>lines.length*lineHeight+10));
     if(!bold&&y+height>printHeight-margin) {
       nextPage();
-      ctx.font="11px Arial";
+      ctx.font=bodyFont;
     }
     let x=margin;
     widths.forEach((width,i)=>{
@@ -156,15 +157,15 @@ async function buildOvertimePdf(date,employees,generatedDate) {
     ctx.fillStyle="#fff";ctx.fillRect(0,0,printWidth,printHeight);
     ctx.drawImage(logo,margin+95,14,73,66);
     ctx.fillStyle="#18232d";ctx.strokeStyle="#3f4543";ctx.lineWidth=.6;ctx.textBaseline="top";
-    ctx.font="9px Arial";ctx.textAlign="right";
+    ctx.font=bodyFont;ctx.textAlign="right";
     ctx.fillText("Overtime Form No. 1",printWidth-margin,20);
-    ctx.fillText("Revised 2016",printWidth-margin,32);
+    ctx.fillText("Revised 2016",printWidth-margin,36);
     ctx.textAlign="left";
-    center("Republic of the Philippines",24,11);
-    center("PROVINCE OF AGUSAN DEL SUR",39,13,true);
-    center("Gov. D.O.P. Government Center, Prosperidad, Agusan del Sur",56,10);
-    center("REQUEST FOR AUTHORITY TO RENDER OVERTIME PAY",78,16,true);
-    ctx.font="11px Arial";
+    center("Republic of the Philippines",24);
+    center("PROVINCE OF AGUSAN DEL SUR",39,true);
+    center("Gov. D.O.P. Government Center, Prosperidad, Agusan del Sur",56);
+    center("REQUEST FOR AUTHORITY TO RENDER OVERTIME PAY",78,true);
+    ctx.font=bodyFont;
     ctx.fillText("OFFICE     VALENTINA GALIDO PLAZA MEMORIAL HOSPITAL",margin,103);
     ctx.fillText("DIVISION / UNIT     ADMIN / NURSING / ANCILLARY / MEDICAL SERVICES",margin,119);
     ctx.fillText("DATE     "+monthLabel(date).toUpperCase(),margin,135);
@@ -180,8 +181,8 @@ async function buildOvertimePdf(date,employees,generatedDate) {
   nextPage();
   for(const employee of employees) row([employee.name,employee.designation,overtimePeriod(employee),
     "OVERTIME PAY","Excess Duty & Augment of Personnel",employee.output]);
-  if(y+142>printHeight-margin) nextPage();
-  ctx.font="10px Arial";
+  if(y+168>printHeight-margin) nextPage();
+  ctx.font=bodyFont;
   const signatures=[
     ["Requested by:","CLARYN C. ELORDE, MPA, FPCHA, PhD","Division / Unit Head"],
     ["Recommending Approval:","MARIA VIRGINIA FUENTES-ABACAJEN, MD","Head of Office"],
@@ -193,10 +194,10 @@ async function buildOvertimePdf(date,employees,generatedDate) {
     ctx.fillText(name,x,y+49,294);
     ctx.fillText(title,x,y+63,294);
   });
-  wrap(otFormInstructions,printWidth-2*margin).forEach((line,index)=>ctx.fillText(line,margin,y+85+index*12));
+  wrap(otFormInstructions,printWidth-2*margin).forEach((line,index)=>ctx.fillText(line,margin,y+85+index*lineHeight));
   const images=[];
   for(const page of pages){
-    const jpeg=await toBlob(page,"image/jpeg",.98);
+    const jpeg=await toBlob(page,"image/jpeg",.78);
     images.push({width:page.width,height:page.height,data:await jpeg.arrayBuffer()});
     page.width=1;
   }

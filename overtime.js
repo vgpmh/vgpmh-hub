@@ -213,7 +213,10 @@ async function drawOvertime(token) {
         $("#export-ot").onclick=()=>exportOvertime(date,exportable).catch(report);
 
       }
-    } catch(error) {report(error);}
+    } catch(error) {
+      console.error(error);
+      notify(error instanceof Error?error.message:"Unable to generate the OT request.");
+    }
     finally {
       generating=false;
       generate.disabled=!chosen().size;

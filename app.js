@@ -265,6 +265,12 @@ function drawDashboard(entries,schedules,residentDoctorCount,alerts,census) {
     }
     return [ids.size,hub+" on duty"];
   });
+  const censusRecord=census.get("daily:"+selectedDate)??{};
+  const beds=authorizedBeds(census,selectedDate);
+  window.rememberLoginDashboard?.({
+    date:selectedDate,totalEmployees,employeeTotals,onDuty:personnel.size,leave:leave.length,official:official.length,
+    beds,census:Object.fromEntries([...censusWards,...censusOpd,["noOpd"]].map(([key])=>[key,censusRecord[key]]))
+  });
   const absenceCards=[[leave.length,"On leave"],[official.length,"Official business"]];
   const employeeCards=[[employeeTotals.Medical,"Total Medical"],[employeeTotals.Nursing,"Total Nurses"],[employeeTotals.Admin,"Total Admin"]];
 
@@ -275,7 +281,7 @@ function drawDashboard(entries,schedules,residentDoctorCount,alerts,census) {
     '<div class="metrics workforce-totals">'+metricCards([[personnel.size,"Total Personnel on Duty"]])+'</div>'+
     '<div class="metrics category-metrics workforce-departments" role="group" aria-label="Personnel on duty by department">'+metricCards(dutyCardsByDepartment)+'</div>'+
     '<div class="metrics workforce-absences">'+metricCards(absenceCards)+'</div>'+
-    dashboardCensus(census.get("daily:"+selectedDate)??{},{beds:authorizedBeds(census,selectedDate)})+dutySections+
+    dashboardCensus(censusRecord,{beds})+dutySections+
     (official.length?'<div class="groups dash-absence"><section class="panel group"><h3>Official Business</h3><ul>'+
       official.map(row).join("")+'</ul></section></div>':"");
   $("#open-daily-census").onclick=event=>{event.stopPropagation();censusDate=selectedDate;navigateView("Daily Census").catch(report);};

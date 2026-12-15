@@ -70,11 +70,33 @@ function cloudTransaction(names,mode,action) {
   return run;
 }
 const cloudLogin=document.getElementById("cloud-login");
-const loginCensus=document.getElementById("login-census");
-const loginCensusDate="2026-12-13";
-loginCensus.innerHTML='<h2>Census snapshot · <time datetime="'+loginCensusDate+'">'+
-  html(dateLabel(loginCensusDate))+'</time></h2>'+
-  dashboardCensus({wardB:40,pedia:40},{showLink:false});
+const loginSnapshotKey="vgpmh-login-dashboard";
+const manilaDate=()=>new Intl.DateTimeFormat("sv-SE",{dateStyle:"short",timeZone:"Asia/Manila"}).format(new Date());
+function renderLoginDashboard() {
+  const date=manilaDate();
+  let snapshot;
+  try { snapshot=JSON.parse(localStorage.getItem(loginSnapshotKey)); } catch {}
+  document.getElementById("login-staffing-date").textContent=dateLabel(date);
+  const counts=document.getElementById("login-staffing-counts");
+  const census=document.getElementById("login-census");
+  if(snapshot?.date!==date) {
+    counts.textContent="Sign in to load today’s staffing and census.";
+    census.replaceChildren();
+    return;
+  }
+  const cards=(items)=>items.map(([label,value])=>'<div class="metric"><strong>'+value+'</strong><span>'+html(label)+'</span></div>').join("");
+  counts.innerHTML='<div class="metrics workforce-totals">'+cards([["Total Employees",snapshot.totalEmployees]])+'</div>'+
+    '<div class="metrics category-metrics">'+cards([["Total Medical",snapshot.employeeTotals.Medical],["Total Nurses",snapshot.employeeTotals.Nursing],["Total Admin",snapshot.employeeTotals.Admin]])+'</div>'+
+    '<div class="metrics workforce-totals">'+cards([["Total Personnel on Duty",snapshot.onDuty]])+'</div>'+
+    '<div class="metrics workforce-absences">'+cards([["On leave",snapshot.leave],["Official business",snapshot.official]])+'</div>';
+  census.innerHTML=dashboardCensus(snapshot.census,{showLink:false,beds:snapshot.beds});
+}
+window.rememberLoginDashboard=(snapshot)=>{
+  if(snapshot.date!==manilaDate()) return;
+  try {localStorage.setItem(loginSnapshotKey,JSON.stringify(snapshot));} catch {}
+};
+renderLoginDashboard();
+setInterval(()=>{if(!cloudLogin.hidden) renderLoginDashboard();},60000);
 const passwordInput=document.getElementById("cloud-password");
 const passwordToggle=document.getElementById("toggle-password");
 function showPassword(visible) {
