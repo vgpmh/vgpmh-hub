@@ -204,8 +204,8 @@ function syncGroupSchedules() {
 function wardOrder(a,b) {
   return (a.group==="NursingAttendants")-(b.group==="NursingAttendants")||ordered(a,b);
 }
-function assignedWardStaff(staff,config) {
-  return staff.filter(item=>item.active&&eligibleWardStaff(config,item)).sort(wardOrder);
+function assignedWardStaff(staff,config,month=today().slice(0,7)) {
+  return staff.filter(item=>item.active&&eligibleWardStaff(config,{...item,stationId:staffStationForMonth(item,month)})).sort(wardOrder);
 }
 async function wardSnapshot(preferred=wardMonth,config=wardConfig) {
   return transact(wardStores,"readonly",async table=>{
@@ -346,7 +346,7 @@ async function drawWard(token,config=wardConfig) {
   for(const button of root.querySelectorAll("[data-edit-staff]")) button.onclick=()=>{
     const id=button.dataset.editStaff, person=staffById.get(id);
     if(config===securityConfig||config.encoder) editWardRosterStaff(config,groups.get(person.group),person,roster.find(row=>row.staffId===id));
-    else staffForm(groups.get(person.group),person);
+    else staffForm(groups.get(person.group),person,{editing:true,month:month.id});
   };
   for(const button of root.querySelectorAll("[data-ward-date]")) button.onclick=()=>{
     const {wardStaff:id,wardDate:date}=button.dataset;
@@ -415,7 +415,7 @@ function wardNewMonth(config,monthId) {
     const month=Number(data.get("month")),year=Number(data.get("year")),id=year+"-"+pad(month),storageId=wardStoredId(config,id);
     try {
       await transact(["Staff",wardMonthStore,wardRosterStore],"readwrite",async table=>{
-        const all=assignedWardStaff(await request(table("Staff").getAll()),config);
+        const all=assignedWardStaff(await request(table("Staff").getAll()),config,id);
         await request(table(wardMonthStore).add({id:storageId,calendarId:id,moduleId:config.id,month,year,created:new Date().toISOString()}));
         await Promise.all(all.map((staff,order)=>request(table(wardRosterStore).add(newWardRosterRow(config,storageId,staff,order)))));
       });
@@ -433,7 +433,7 @@ function wardNewMonth(config,monthId) {
 }
 function wardAddStaff(month,staff,roster,config) {
   const current=new Set(roster.map(record=>record.staffId));
-  const available=assignedWardStaff(staff,config).filter(item=>!current.has(item.id));
+  const available=assignedWardStaff(staff,config,month.id).filter(item=>!current.has(item.id));
   modal("Add Staff to Roster",form(available.length?
     '<label>Staff member<select name="staff" required><option value="">Select staff member</option>'+
       available.map(item=>option(item.id,fullName(item)+" · "+(config.groups[rosterGroup(config,item)]||"Respiratory Therapists"))).join("")+'</select></label>':
@@ -447,7 +447,7 @@ function wardAddStaff(month,staff,roster,config) {
         request(table("Staff").get(staffId)),request(table(wardMonthStore).get(wardMonthKey(month))),
         request(table(wardRosterStore).index("month").getAll(wardMonthKey(month)))
       ]);
-      if(!schedule||!assignedWardStaff(person?[person]:[],config).length) throw Error("Choose an active staff member eligible for this schedule.");
+      if(!schedule||!assignedWardStaff(person?[person]:[],config,month.id).length) throw Error("Choose an active staff member eligible for this schedule.");
       if(rows.some(row=>row.staffId===staffId)) throw Error("This staff member is already on the roster.");
       const order=Math.max(-1,...rows.map(row=>row.order))+1;
       await request(table(wardRosterStore).add(newWardRosterRow(config,wardMonthKey(month),person,order)));
@@ -649,4 +649,53 @@ function wardCoverageNotice(model,days) {
   });
   return gaps.length?'<details class="ward-coverage-gaps"><summary>Coverage gaps ('+gaps.length+')</summary><ul>'+
     gaps.map(gap=>'<li>'+html(gap)+'</li>').join("")+'</ul></details>':"";
+}
+
+function staffStationForMonth(person,month) {
+  return Object.keys(person.stationHistory||{}).sort().reduce((station,effective)=>
+    effective<=month?person.stationHistory[effective]:station,person.stationId);
+}
+async function saveStaffStationTransfer(original,record,effective,stationId) {
+  const configs=[wardConfig,...groupSchedules.values()].filter(config=>config.station);
+  const findStation=id=>configs.find(config=>config.station===id||nurseStations.some(station=>station.id===id&&station.name===config.station));
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(effective)||!findStation(stationId)) {
+    throw Error("Choose a destination station and effective month.");
+  }
+  await transact(["Staff",wardMonthStore,wardRosterStore,wardCellsStore,otLockStore],"readwrite",async table=>{
+    const staff=table("Staff"), roster=table(wardRosterStore), cells=table(wardCellsStore);
+    const current=await request(staff.get(original.id));
+    if(JSON.stringify(current)!==JSON.stringify(original)) throw Error("The employee record changed. Reopen the editor and try again.");
+    const updated={...record,stationId:current.stationId,stationHistory:{...current.stationHistory,[effective]:stationId}};
+    const months=await request(table(wardMonthStore).getAll());
+    const byMonth=new Map(months.map(month=>[month.id,month]));
+    for(const month of months) {
+      const calendar=month.calendarId||month.id;
+      if(calendar<effective) continue;
+      const previous=staffStationForMonth(current,calendar),next=staffStationForMonth(updated,calendar);
+      const source=findStation(previous);
+      const destination=findStation(next);
+      if(!source||!destination||source.id===destination.id||(month.moduleId||"ward")!==source.id) continue;
+      const rowId=wardRosterId(month.id,current.id);
+      const row=await request(roster.get(rowId));
+      if(!row) continue;
+      const target=byMonth.get(wardStoredId(destination,calendar));
+      const shifts=(await request(cells.index("month").getAll(month.id))).filter(cell=>cell.staffId===current.id);
+      if(!target&&shifts.length) throw Error("Create the destination schedule for "+calendar+" before transferring existing shifts.");
+      if(target) {
+        const targetRow=wardRosterId(target.id,current.id);
+        if(!await request(roster.get(targetRow))) await request(roster.add({...row,id:targetRow,monthId:target.id}));
+        for(const shift of shifts) {
+          await ensureUnlockedDuty(table,wardCellsStore,shift.id);
+          const id=wardCellId(shift.date,current.id,destination.id);
+          if(await request(cells.get(id))) throw Error("The destination already has a shift on "+dateLabel(shift.date)+".");
+          const moved={...shift,id,monthId:target.id};
+          if(moved.coveringModule===destination.id) delete moved.coveringModule;
+          await request(cells.add(moved));
+          await request(cells.delete(shift.id));
+        }
+      }
+      await request(roster.delete(rowId));
+    }
+    await request(staff.put(updated));
+  });
 }

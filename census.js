@@ -30,12 +30,12 @@ function censusWarning(record) {
 function opdCensusTotal(record) {
   return record.noOpd?0:censusTotal(record,censusOpd);
 }
-function dashboardOpdCensus(record) {
+function dashboardOpdCensus(record,showLink) {
   const count=opdCensusTotal(record);
   const status=record.noOpd?"No OPD Today":count==null?"No OPD census recorded":"";
   const breakdown=!status?'<dl class="opd-census-breakdown">'+censusOpd.map(([key,label])=>
     '<div><dt>'+html(label)+'</dt><dd>'+(record[key]??"—")+'</dd></div>').join("")+'</dl>':"";
-  return '<section class="panel census-dashboard" aria-label="OPD Census"><h2>OPD Census</h2>'+
+  return '<section class="panel census-dashboard" aria-label="OPD Census"><div class="tools"><h2>OPD Census</h2>'+(showLink?'<button type="button" data-update-census="opd">Update</button>':"")+'</div>'+
     '<div class="metric census-total"><span>Total OPD</span><strong>'+(count??"—")+'</strong>'+
     (count==null?"":'<span>'+(count===1?"Patient":"Patients")+'</span>')+
     (status?'<span class="opd-census-status">'+html(status)+'</span>':"")+'</div>'+breakdown+'</section>';
@@ -44,12 +44,12 @@ function dashboardCensus(record,{showLink=true,beds}={}) {
   const count=censusTotal(record,censusWards);
   const cards=censusWards.map(([key,label])=>[record[key]??"—",label]);
   return '<section class="panel census-dashboard"><div class="tools"><h2>Ward Census</h2>'+
-    (showLink?'<button type="button" data-open-view="Daily Census" id="open-daily-census">Daily Census</button>':"")+'</div>'+
+    (showLink?'<button type="button" data-update-census="ward">Update</button>':"")+'</div>'+
     censusWarning(record)+'<div class="metric census-total"><span>Total Census</span><strong>'+(count??"—")+'</strong>'+
     (count==null?"":'<span>'+(count===1?"Patient":"Patients")+'</span>')+'</div>'+
     (beds?occupancyCard(record,beds):"")+
     '<div class="metrics census-ward-metrics">'+cards.map(([value,label])=>
-      '<div class="metric"><strong>'+value+'</strong><span>'+html(label)+'</span></div>').join("")+'</div></section>'+dashboardOpdCensus(record);
+      '<div class="metric"><strong>'+value+'</strong><span>'+html(label)+'</span></div>').join("")+'</div></section>'+dashboardOpdCensus(record,showLink);
 }
 function occupancyCard(record,beds) {
   const total=censusTotal(record,censusWards);

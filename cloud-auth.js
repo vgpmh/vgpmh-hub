@@ -2,6 +2,7 @@
 const cloudProject="https://sjomyghgawyrtfegfbce.supabase.co";
 const cloudKey="sb_publishable_M2Ka_9hWapNgY5vP8X6J6w_Ec2vJrv-";
 const superadminEmail="vgpmh@admin.com";
+let cloudBase;
 let accessToken="",revision=0,cloudQueue=Promise.resolve(),cloudReady=false,cloudWritable=false;
 
 async function cloudFetch(path,options={}) {
@@ -18,7 +19,8 @@ async function cloudFetch(path,options={}) {
   return data;
 }
 const readCloudState=async()=>{
-  const [record]=await cloudFetch("/rest/v1/hub_state?id=eq.true&select=revision,data");
+  const rows=await cloudFetch("/rest/v1/hub_state?id=eq.true&select=revision,data");
+  const record=Array.isArray(rows)?rows[0]:undefined;
   if(!record) throw Error("This account does not have superadmin access.");
   return record;
 };
@@ -35,34 +37,71 @@ async function restoreHub(data) {
     await Promise.all(names.map(name=>request(table(name).clear())));
     await Promise.all(names.flatMap(name=>cleaned[name].map(record=>request(table(name).add(record)))));
   });
+  cloudBase=data;
 }
 async function saveHub(data) {
   revision=await cloudFetch("/rest/v1/rpc/save_hub_state",{method:"POST",body:JSON.stringify({expected_revision:revision,next_data:data})});
+}
+function cloudRecordEqual(a,b) {
+  if(a===b) return true;
+  if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b)) return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&cloudRecordEqual(a[key],b[key]));
+}
+function mergeCloudChanges(base,changes,latest,keyPaths) {
+  const merged={...latest};
+  for(const [name,records] of Object.entries(changes)) {
+    const key=record=>JSON.stringify(keyPaths[name].map(field=>record[field]));
+    const before=new Map((base[name]??[]).map(record=>[key(record),record]));
+    const after=new Map(records.map(record=>[key(record),record]));
+    const remote=new Map((latest[name]??[]).map(record=>[key(record),record]));
+    for(const id of new Set([...before.keys(),...after.keys()])) {
+      const old=before.get(id),next=after.get(id),current=remote.get(id);
+      if(cloudRecordEqual(old,next)||cloudRecordEqual(current,next)) continue;
+      if(!cloudRecordEqual(old,current)) throw Error("This record was changed on another device. Review the refreshed schedule and try again.");
+      if(next===undefined) remote.delete(id);
+      else remote.set(id,next);
+    }
+    merged[name]=[...remote.values()];
+  }
+  return merged;
 }
 function cloudTransaction(names,mode,action) {
   if(mode!=="readwrite") return localTransact(names,mode,action);
   const run=cloudQueue.then(async()=>{
     if(!cloudReady||!cloudWritable) throw Error("Sign in to save changes.");
-    const current=await readCloudState();
-    if(current.revision!==revision) {
-      await restoreHub(current.data);
-      revision=current.revision;
-      await refresh();
-      throw Error("The Hub was updated on another device. Review the refreshed schedule and try again.");
-    }
-    const result=await localTransact(names,mode,action);
+    const base=cloudBase;
+    const keyPaths=Object.fromEntries(names.map(name=>[name,[].concat(database.transaction(name).objectStore(name).keyPath)]));
+    let result=await localTransact(names,mode,action);
     try {
-      await saveHub(await hubSnapshot());
+      let changes=await hubSnapshot(names);
+      let previous=base;
+      let next={...base,...changes};
+      for(let attempt=0;;attempt++) {
+        try { await saveHub(next); break; }
+        catch(error) {
+          if(error.code!=="40001"||attempt>=2) throw error;
+          const latest=await readCloudState();
+          await restoreHub(latest.data);
+          revision=latest.revision;
+          mergeCloudChanges(previous,changes,latest.data,keyPaths);
+          previous=latest.data;
+          result=await localTransact(names,mode,action);
+          changes=await hubSnapshot(names);
+          next={...previous,...changes};
+        }
+      }
+      cloudBase=next;
     } catch(error) {
       try {
         const latest=await readCloudState();
         await restoreHub(latest.data);
         revision=latest.revision;
       } catch {
-        await restoreHub(current.data);
+        await restoreHub(cloudBase);
       }
       await refresh();
-      throw Error("The Hub could not confirm this save. Review the schedule before retrying.");
+      throw error;
     }
     return result;
   });

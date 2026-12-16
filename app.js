@@ -284,7 +284,11 @@ function drawDashboard(entries,schedules,residentDoctorCount,alerts,census) {
     dashboardCensus(censusRecord,{beds})+dutySections+
     (official.length?'<div class="groups dash-absence"><section class="panel group"><h3>Official Business</h3><ul>'+
       official.map(row).join("")+'</ul></section></div>':"");
-  $("#open-daily-census").onclick=event=>{event.stopPropagation();censusDate=selectedDate;navigateView("Daily Census").catch(report);};
+  for(const button of main.querySelectorAll("[data-update-census]")) button.onclick=async()=>{
+    censusDate=selectedDate;
+    await navigateView("Daily Census");
+    if(button.dataset.updateCensus==="opd") $("#census-opd")?.scrollIntoView({block:"center"});
+  };
   bindDutySections(main);
   $("#duty-date").onchange=e=>{if(e.target.value){selectedDate=e.target.value;refresh().catch(report);}};
   $("#export-hub-backup").onclick=()=>exportHubBackup().catch(report);
@@ -809,12 +813,14 @@ function selectedEmploymentStatus(data) {
   return status;
 }
 function staffForm(group,item,roster) {
+  const effectiveMonth=roster?.month||today().slice(0,7);
+  const stationTransfer=!!item&&group.grouper==="stationId"&&!roster?.fixed;
   const key=group.id||employeeTab;
   const addingToRoster=roster&&!roster.editing;
   const field=staffFields[group.grouper];
   const choices=field?.records?.(group);
   const inputName=({stationId:"station",sectionId:"section",departmentId:"department",postId:"post",position:"position",assignedArea:"assignedArea"})[group.grouper];
-  const selectedValue=group.grouper==="assignedArea"?staffAssignedArea(item):item?.[group.grouper];
+  const selectedValue=group.grouper==="assignedArea"?staffAssignedArea(item):stationTransfer?staffStationForMonth(item,effectiveMonth):item?.[group.grouper];
   const input=choices?'<label>'+field.name+'<select name="'+inputName+'">'+option("","Select "+field.name,selectedValue||"")+
     choices.map(choice=>option(choice.id,choice.name,selectedValue)).join("")+'</select></label>'+
     (group.grouper==="assignedArea"&&selectedValue&&!choices.some(choice=>choice.id===selectedValue)?
@@ -828,6 +834,7 @@ function staffForm(group,item,roster) {
     (roster?.fixed?"":input)+(!roster?.fixed&&["sectionId","postId"].includes(group.grouper)?'<div><button type="button" data-add-admin-section aria-expanded="false" aria-controls="new-admin-section">＋ Add '+field.name+'</button></div>'+
       '<div id="new-admin-section" hidden><label>New '+field.name+'<input maxlength="100"></label>'+
       '<button type="button" data-save-admin-section>Save '+field.name+'</button><p class="error" role="alert" hidden></p></div>':"")+
+    (stationTransfer?'<label>Station change effective month<input name="stationMonth" type="month" required value="'+html(effectiveMonth)+'"></label>':"")+
     employmentStatusField(item)+(addingToRoster?"":activeInput(item)),addingToRoster?"Save and Add to Roster":"Save employee",false,
     item||roster?"":'<button type="submit" data-save-and-add>Save and Add</button>'));
   if(!roster?.fixed&&["sectionId","postId"].includes(group.grouper)) bindInlineReference(field,inputName);
@@ -844,8 +851,13 @@ function staffForm(group,item,roster) {
       if(!Object.hasOwn(securityConfig.groups,team)) throw Error("Choose a team from the list.");
       record.securityTeam=team;
     }
-    if(roster) await roster.save(record);
-    else await write("Staff",record);
+    if(stationTransfer&&value!==selectedValue) {
+      await saveStaffStationTransfer(item,record,data.get("stationMonth"),value);
+    } else {
+      if(stationTransfer) record.stationId=item.stationId;
+      if(roster?.save) await roster.save(record);
+      else await write("Staff",record);
+    }
     const addAnother=submitter?.hasAttribute("data-save-and-add")&&dialog.open;
     dialog.close();
     await changed(addingToRoster?"Employee saved and added to the roster.":"Employee saved.");
@@ -1122,8 +1134,7 @@ async function exportPublicSchedules() {
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 
-async function hubSnapshot() {
-  const names=Array.from(database.objectStoreNames);
+async function hubSnapshot(names=Array.from(database.objectStoreNames)) {
   const records=await transact(names,"readonly",table=>Promise.all(names.map(name=>request(table(name).getAll()))));
   for(const list of records) for(const record of list) if(record.pdf instanceof Blob) {
     record.pdf=await new Promise((resolve,reject)=>{
