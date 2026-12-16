@@ -86,7 +86,7 @@ const overtimeRoles={
   Doctors:["MEDICAL OFFICER","MEDICAL SERVICES"]
 };
 const overtimeDefaultOutput={Admin:"ADMINISTRATIVE SERVICES",Nursing:"NURSING SERVICES",Medical:"MEDICAL SERVICES"};
-async function overtimeSchedules(monthId) {
+async function overtimeSchedules(monthId,wardModels) {
   return Promise.all(scheduleModuleEntries().map(async module=>{
     if(module.id==="specialist") {
       const month=monthList.find(item=>item.id===monthId);
@@ -101,8 +101,8 @@ async function overtimeSchedules(monthId) {
       return {...module,available:true,assignmentStore:residentAssignmentsStore,staff:index(model.doctors),cells:model.assignments.filter(cell=>roster.has(cell.doctorId))
         .map(cell=>({...cell,staffId:cell.doctorId,shift:shifts.get(cell.codeId)})),doctor:true};
     }
-    const model=await wardSnapshot(monthId,groupSchedules.get(module.view));
-    if(model.month?.id!==monthId) return {...module,available:false};
+    const model=wardModels?(await wardModels).get(module.id):await wardSnapshot(monthId,groupSchedules.get(module.view));
+    if(model?.month?.id!==monthId) return {...module,available:false};
     const shifts=new Map(codeList.map(shift=>[shift.code,shift]));
     return {...module,available:true,assignmentStore:wardCellsStore,staff:index(model.staff),cells:model.cells.map(cell=>({...cell,shift:shifts.get(cell.code)||{code:cell.code,hours:wardShiftHours(cell.code)}}))};
   }));

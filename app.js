@@ -175,11 +175,12 @@ async function refresh() {
   if(!monthList.some(month=>month.id===selectedMonth)) selectedMonth=monthList[0]?.id||"";
   const id=view==="Dashboard"?selectedDate.slice(0,7):selectedMonth;
   const onDashboard=view==="Dashboard";
+  const wardModels=onDashboard?wardDashboardModels(id):null;
   const [entries,schedules,residentDoctorCount,alerts,census]=await Promise.all([
     id?byMonth(id):[],
-    onDashboard?dashboardScheduleGroups(selectedDate):[],
+    onDashboard?dashboardScheduleGroups(selectedDate,wardModels):[],
     onDashboard?transact([residentDoctorsStore],"readonly",table=>request(table(residentDoctorsStore).count())):0,
-    onDashboard?dashboardScheduleAlerts(id):[],
+    onDashboard?dashboardScheduleAlerts(id,wardModels):[],
     onDashboard?censusHistory():null
   ]);
   if(token!==drawId) return;

@@ -109,7 +109,7 @@ const additionalScheduleModules=[
 });
 for(const config of additionalScheduleModules) {
   groupSchedules.set(config.id,config);
-  registerDashboardSchedule(config.id,date=>wardDashboardFeed(date,config));
+  registerDashboardSchedule(config.id,(date,models)=>wardDashboardFeed(date,config,models));
 }
 const securityConfig={
   id:"group:SecurityGuards",view:"group:SecurityGuards",label:"Security Guards",parent:"Admin",
@@ -208,7 +208,7 @@ function syncGroupSchedules() {
       }
     }
     groupSchedules.set(id,config);
-    registerDashboardSchedule(id,date=>wardDashboardFeed(date,config));
+    registerDashboardSchedule(id,(date,models)=>wardDashboardFeed(date,config,models));
   }
 }
 function wardOrder(a,b) {
@@ -225,8 +225,9 @@ async function wardSnapshot(preferred=wardMonth,config=wardConfig) {
     const [roster,cells]=month?await Promise.all([wardRosterStore,wardCellsStore].map(store=>
       request(table(store).index("month").getAll(wardMonthKey(month))))):[[],[]];
     const incoming=month&&config.parent==="Nursing"?
-      (await request(table(wardCellsStore).getAll())).filter(cell=>cell.coveringModule===config.id&&
-        cell.date.slice(0,7)===month.id):[];
+      (await Promise.all(savedMonths.filter(item=>item.id!==wardMonthKey(month)&&(item.calendarId||item.id)===month.id)
+        .map(item=>request(table(wardCellsStore).index("month").getAll(item.id)))))
+        .flat().concat(cells).filter(cell=>cell.coveringModule===config.id&&cell.date.slice(0,7)===month.id):[];
     return {staff,months,month,roster,cells,config,incoming,sourceMonths:index(savedMonths)};
   });
 }
@@ -575,7 +576,9 @@ function wardEditCell(month,date,person,assignment,config,receivingConfig) {
           (coveringModule||other.coveringModule)&&wardShiftsOverlap({date,code},other));
         if(overlaps) throw Error("This nurse already has an overlapping shift. Edit the original shift to transfer its coverage.");
       }
-      const current=await request(cells.get(id)),now=new Date().toISOString();
+      const current=await request(cells.get(id));
+      if(current?.code===code&&(current.dutyRole||"")===dutyRole&&(current.coveringModule||"")===coveringModule) return;
+      const now=new Date().toISOString();
       await request(cells.put({id,monthId:wardMonthKey(month),staffId:person.id,date,code,...(dutyRole?{dutyRole}:{}),...(coveringModule?{coveringModule}:{}),created:current?.created||now,updated:now}));
     });
     const advance=nextDate&&submitter===nextButton&&dialog.open;
@@ -590,8 +593,23 @@ function wardEditCell(month,date,person,assignment,config,receivingConfig) {
   });
 }
 
-async function wardDashboardFeed(date,config) {
-  const model=await wardSnapshot(date.slice(0,7),config);
+async function wardDashboardModels(monthId) {
+  const staff=staffList;
+  return transact([wardMonthStore,wardRosterStore,wardCellsStore],"readonly",async table=>{
+    const months=(await request(table(wardMonthStore).getAll())).filter(month=>(month.calendarId||month.id)===monthId);
+    const models=await Promise.all(months.map(async month=>{
+      const [roster,cells]=await Promise.all([wardRosterStore,wardCellsStore].map(store=>
+        request(table(store).index("month").getAll(month.id))));
+      return [month.moduleId||"ward",{staff,month:{...month,id:monthId},roster,cells}];
+    }));
+    const incoming=Map.groupBy(models.flatMap(([,model])=>model.cells).filter(cell=>cell.coveringModule),cell=>cell.coveringModule);
+    for(const [id,model] of models) model.incoming=incoming.get(id)||[];
+    return new Map(models);
+  });
+}
+
+async function wardDashboardFeed(date,config,models) {
+  const model=models?(models.get(config.id)||{roster:[],cells:[],incoming:[]}):await wardSnapshot(date.slice(0,7),config);
   const duty=wardDutyForDate(model,date);
   return Object.entries({...wardRosterGroups(config,model.roster),...(model.incoming.some(cell=>cell.date===date)?{temporaryCoverage:"Temporary Coverage"}:{})}).map(([group,label])=>({
     hideMetric:(config.encoder&&group==="unassigned")||(config===institutionalConfig&&group==="Unassigned"),
@@ -601,17 +619,17 @@ async function wardDashboardFeed(date,config) {
     }))
   }));
 }
-registerDashboardSchedule("ward",date=>wardDashboardFeed(date,wardConfig));
-registerDashboardSchedule(radiologyConfig.id,date=>wardDashboardFeed(date,radiologyConfig));
-registerDashboardSchedule(cashierAdminConfig.id,date=>wardDashboardFeed(date,cashierAdminConfig));
-registerDashboardSchedule(pharmacyConfig.id,date=>wardDashboardFeed(date,pharmacyConfig));
+registerDashboardSchedule("ward",(date,models)=>wardDashboardFeed(date,wardConfig,models));
+registerDashboardSchedule(radiologyConfig.id,(date,models)=>wardDashboardFeed(date,radiologyConfig,models));
+registerDashboardSchedule(cashierAdminConfig.id,(date,models)=>wardDashboardFeed(date,cashierAdminConfig,models));
+registerDashboardSchedule(pharmacyConfig.id,(date,models)=>wardDashboardFeed(date,pharmacyConfig,models));
 
-registerDashboardSchedule(obGynConfig.id,date=>wardDashboardFeed(date,obGynConfig));
-registerDashboardSchedule(recordsBillingClaimsConfig.id,date=>wardDashboardFeed(date,recordsBillingClaimsConfig));
-registerDashboardSchedule(pediatricConfig.id,date=>wardDashboardFeed(date,pediatricConfig));
-registerDashboardSchedule(driversConfig.id,date=>wardDashboardFeed(date,driversConfig));
-registerDashboardSchedule(securityConfig.id,async date=>{
-  const groups=await wardDashboardFeed(date,securityConfig);
+registerDashboardSchedule(obGynConfig.id,(date,models)=>wardDashboardFeed(date,obGynConfig,models));
+registerDashboardSchedule(recordsBillingClaimsConfig.id,(date,models)=>wardDashboardFeed(date,recordsBillingClaimsConfig,models));
+registerDashboardSchedule(pediatricConfig.id,(date,models)=>wardDashboardFeed(date,pediatricConfig,models));
+registerDashboardSchedule(driversConfig.id,(date,models)=>wardDashboardFeed(date,driversConfig,models));
+registerDashboardSchedule(securityConfig.id,async (date,models)=>{
+  const groups=await wardDashboardFeed(date,securityConfig,models);
   return groups.map(group=>({
     ...group,
     hideMetric:group.label===securityConfig.groups.guards,
@@ -619,8 +637,8 @@ registerDashboardSchedule(securityConfig.id,async date=>{
       "Total Security Guards - "+group.label:group.totalLabel
   }));
 });
-registerDashboardSchedule(institutionalConfig.id,date=>wardDashboardFeed(date,institutionalConfig));
-registerDashboardSchedule(institutionalWardConfig.id,date=>wardDashboardFeed(date,institutionalWardConfig));
+registerDashboardSchedule(institutionalConfig.id,(date,models)=>wardDashboardFeed(date,institutionalConfig,models));
+registerDashboardSchedule(institutionalWardConfig.id,(date,models)=>wardDashboardFeed(date,institutionalWardConfig,models));
 
 function usesAdminA8(config) {
   return config.parent==="Admin"&&!config.encoder&&
@@ -698,15 +716,21 @@ async function saveStaffStationTransfer(original,record,effective,stationId,rost
       if(target) {
         const targetRow=wardRosterId(target.id,current.id);
         if(!await request(roster.get(targetRow))) await request(roster.add({...row,id:targetRow,monthId:target.id}));
-        for(const shift of shifts) {
-          await ensureUnlockedDuty(table,wardCellsStore,shift.id);
+        const movedShifts=await Promise.all(shifts.map(async shift=>{
           const id=wardCellId(shift.date,current.id,destination.id);
-          if(await request(cells.get(id))) throw Error("The destination already has a shift on "+dateLabel(shift.date)+".");
+          const [,existing]=await Promise.all([
+            ensureUnlockedDuty(table,wardCellsStore,shift.id),
+            request(cells.get(id))
+          ]);
+          if(existing) throw Error("The destination already has a shift on "+dateLabel(shift.date)+".");
           const moved={...shift,id,monthId:target.id};
           if(moved.coveringModule===destination.id) delete moved.coveringModule;
-          await request(cells.add(moved));
-          await request(cells.delete(shift.id));
-        }
+          return moved;
+        }));
+        await Promise.all([
+          ...movedShifts.map(shift=>request(cells.add(shift))),
+          ...shifts.map(shift=>request(cells.delete(shift.id)))
+        ]);
       }
       await request(roster.delete(rowId));
     }

@@ -2,7 +2,7 @@
 const cloudProject="https://sjomyghgawyrtfegfbce.supabase.co";
 const cloudKey="sb_publishable_M2Ka_9hWapNgY5vP8X6J6w_Ec2vJrv-";
 const superadminEmail="vgpmh@admin.com";
-let cloudBase;
+let cloudBase,hubPatchAvailable=true;
 let accessToken="",revision=0,cloudQueue=Promise.resolve(),cloudReady=false,cloudWritable=false;
 
 async function cloudFetch(path,options={}) {
@@ -48,6 +48,29 @@ function cloudRecordEqual(a,b) {
   const keys=Object.keys(a);
   return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&cloudRecordEqual(a[key],b[key]));
 }
+async function saveHubChanges(previous,changes,next) {
+  if(hubPatchAvailable) {
+    const patch={};
+    for(const [name,records] of Object.entries(changes)) {
+      const before=new Map((previous[name]??[]).map(record=>[record.id,record]));
+      const after=new Set(records.map(record=>record.id));
+      const upsert=records.filter(record=>!cloudRecordEqual(before.get(record.id),record));
+      const remove=[...before.keys()].filter(id=>!after.has(id));
+      if(upsert.length||remove.length) patch[name]={upsert,remove};
+    }
+    if(!Object.keys(patch).length) return;
+    try {
+      revision=await cloudFetch("/rest/v1/rpc/patch_hub_state",{
+        method:"POST",body:JSON.stringify({expected_revision:revision,changes:patch})
+      });
+      return;
+    } catch(error) {
+      if(error.code!=="PGRST202") throw error;
+      hubPatchAvailable=false;
+    }
+  }
+  await saveHub(next);
+}
 function mergeCloudChanges(base,changes,latest,keyPaths) {
   const merged={...latest};
   for(const [name,records] of Object.entries(changes)) {
@@ -77,8 +100,13 @@ function cloudTransaction(names,mode,action) {
       let changes=await hubSnapshot(names);
       let previous=base;
       let next={...base,...changes};
+      const patchable=Object.values(keyPaths).every(keys=>keys.length===1&&keys[0]==="id");
       for(let attempt=0;;attempt++) {
-        try { await saveHub(next); break; }
+        try {
+          if(patchable) await saveHubChanges(previous,changes,next);
+          else await saveHub(next);
+          break;
+        }
         catch(error) {
           if(error.code!=="40001"||attempt>=2) throw error;
           const latest=await readCloudState();

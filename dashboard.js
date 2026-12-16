@@ -5,12 +5,13 @@ const expandedDutySections=new Set();
 function registerDashboardSchedule(id,load) {
   dashboardScheduleFeeds.set(id,load);
 }
-async function dashboardScheduleGroups(date) {
+async function dashboardScheduleGroups(date,wardModels) {
+  const models=await wardModels;
   const schedules=scheduleModuleEntries().filter(module=>module.id);
   const sections=await Promise.all(schedules.map(async module=>{
     const load=dashboardScheduleFeeds.get(module.id);
     if(!load) return null;
-    const groups=await load(date);
+    const groups=await load(date,models);
     return groups.length?{id:module.id,label:module.label,parent:module.parent,standalone:module.dashboardCard,groups}:null;
   }));
   return sections.filter(Boolean);
@@ -52,10 +53,10 @@ function dashboardCategoryTotals(schedules) {
   return [...categories.values()].map(({label,ids})=>[ids.size,label]);
 }
 
-async function dashboardScheduleAlerts(monthId) {
+async function dashboardScheduleAlerts(monthId,wardModels) {
   const [year,month]=monthId.split("-").map(Number);
   const allDates=new Set(dateGrid({id:monthId,year,month}).filter(Boolean));
-  const schedules=await overtimeSchedules(monthId);
+  const schedules=await overtimeSchedules(monthId,wardModels);
   return schedules.flatMap(schedule=>{
     if(!schedule.available) return [{...schedule,status:"No schedule"}];
     const scheduledDates=new Set(schedule.cells.filter(cell=>
