@@ -108,6 +108,16 @@ function cloudTransaction(names,mode,action) {
   cloudQueue=run.catch(()=>{});
   return run;
 }
+window.refreshCloudHub=()=>{
+  const run=cloudQueue.then(async()=>{
+    const latest=await readCloudState();
+    if(latest.revision===revision) return;
+    await restoreHub(latest.data);
+    revision=latest.revision;
+  });
+  cloudQueue=run.catch(()=>{});
+  return run;
+};
 const cloudLogin=document.getElementById("cloud-login");
 const loginSnapshotKey="vgpmh-login-dashboard";
 const manilaDate=()=>new Intl.DateTimeFormat("sv-SE",{dateStyle:"short",timeZone:"Asia/Manila"}).format(new Date());

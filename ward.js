@@ -197,6 +197,16 @@ function syncGroupSchedules() {
     const config=isEncoderGroup(group)?encoderScheduleConfig(group):{id,view:id,label:group.label,parent:employeeCategory(group),groups:{[group.id]:group.label},heading:group.label.toUpperCase(),
       filename:"VGPMH-"+(group.label.replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-+|-+$/g,"")||"Staff")+"-",
       exportLabel:group.label,eligible:person=>person.group===group.id};
+    // OPD was created as a custom module. Keep its ID and existing roster group.
+    if(config.parent==="Nursing"&&/^(?:opd|out[ -]?patient department)$/i.test(group.label.trim())) {
+      const station=nurseStations.find(item=>/^(?:opd|out[ -]?patient department)$/i.test(item.name.trim()));
+      if(station) {
+        config.station=station.id;
+        config.groups={...wardGroups,...config.groups};
+        config.eligible=person=>person.group===group.id||
+          (Object.hasOwn(wardGroups,person.group)&&person.stationId===station.id);
+      }
+    }
     groupSchedules.set(id,config);
     registerDashboardSchedule(id,date=>wardDashboardFeed(date,config));
   }
@@ -346,7 +356,7 @@ async function drawWard(token,config=wardConfig) {
   for(const button of root.querySelectorAll("[data-edit-staff]")) button.onclick=()=>{
     const id=button.dataset.editStaff, person=staffById.get(id);
     if(config===securityConfig||config.encoder) editWardRosterStaff(config,groups.get(person.group),person,roster.find(row=>row.staffId===id));
-    else staffForm(groups.get(person.group),person,{editing:true,month:month.id});
+    else staffForm(groups.get(person.group),person,{editing:true,month:month.id,station:wardRosterStation(config)});
   };
   for(const button of root.querySelectorAll("[data-ward-date]")) button.onclick=()=>{
     const {wardStaff:id,wardDate:date}=button.dataset;
@@ -464,7 +474,7 @@ function wardCreateStaff(month,config) {
     }
   }
   if(config.station) {
-    const stationId=nurseStations.find(station=>station.id===config.station||station.name===config.station)?.id||config.station;
+    const stationId=wardRosterStation(config);
     for(const [id,label] of Object.entries(config.groups)) add(id,label,{stationId},"stationId");
   } else if(config===cashierAdminConfig||config===recordsBillingClaimsConfig) {
     for(const section of adminSections) add("Admin",section.name,{sectionId:section.id},"sectionId");
@@ -651,11 +661,15 @@ function wardCoverageNotice(model,days) {
     gaps.map(gap=>'<li>'+html(gap)+'</li>').join("")+'</ul></details>':"";
 }
 
+function wardRosterStation(config) {
+  return nurseStations.find(station=>station.id===config.station||station.name===config.station)?.id||config.station;
+}
+
 function staffStationForMonth(person,month) {
   return Object.keys(person.stationHistory||{}).sort().reduce((station,effective)=>
     effective<=month?person.stationHistory[effective]:station,person.stationId);
 }
-async function saveStaffStationTransfer(original,record,effective,stationId) {
+async function saveStaffStationTransfer(original,record,effective,stationId,rosterStation) {
   const configs=[wardConfig,...groupSchedules.values()].filter(config=>config.station);
   const findStation=id=>configs.find(config=>config.station===id||nurseStations.some(station=>station.id===id&&station.name===config.station));
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(effective)||!findStation(stationId)) {
@@ -672,7 +686,7 @@ async function saveStaffStationTransfer(original,record,effective,stationId) {
       const calendar=month.calendarId||month.id;
       if(calendar<effective) continue;
       const previous=staffStationForMonth(current,calendar),next=staffStationForMonth(updated,calendar);
-      const source=findStation(previous);
+      const source=findStation(rosterStation||previous);
       const destination=findStation(next);
       if(!source||!destination||source.id===destination.id||(month.moduleId||"ward")!==source.id) continue;
       const rowId=wardRosterId(month.id,current.id);

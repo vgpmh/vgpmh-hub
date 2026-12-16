@@ -289,6 +289,21 @@ function drawDashboard(entries,schedules,residentDoctorCount,alerts,census) {
     await navigateView("Daily Census");
     if(button.dataset.updateCensus==="opd") $("#census-opd")?.scrollIntoView({block:"center"});
   };
+  for(const button of main.querySelectorAll("[data-refresh-census]")) button.onclick=async()=>{
+    const buttons=main.querySelectorAll("[data-refresh-census]");
+    buttons.forEach(control=>{control.disabled=true;});
+    button.textContent="Refreshing…";
+    try {
+      await window.refreshCloudHub?.();
+      await refresh();
+      notify("Census refreshed.");
+    } catch(error) {
+      notify("Could not refresh the census. Please try again.");
+    } finally {
+      buttons.forEach(control=>{control.disabled=false;});
+      button.textContent="Refresh";
+    }
+  };
   bindDutySections(main);
   $("#duty-date").onchange=e=>{if(e.target.value){selectedDate=e.target.value;refresh().catch(report);}};
   $("#export-hub-backup").onclick=()=>exportHubBackup().catch(report);
@@ -820,7 +835,7 @@ function staffForm(group,item,roster) {
   const field=staffFields[group.grouper];
   const choices=field?.records?.(group);
   const inputName=({stationId:"station",sectionId:"section",departmentId:"department",postId:"post",position:"position",assignedArea:"assignedArea"})[group.grouper];
-  const selectedValue=group.grouper==="assignedArea"?staffAssignedArea(item):stationTransfer?staffStationForMonth(item,effectiveMonth):item?.[group.grouper];
+  const selectedValue=group.grouper==="assignedArea"?staffAssignedArea(item):stationTransfer?(roster?.station||staffStationForMonth(item,effectiveMonth)):item?.[group.grouper];
   const input=choices?'<label>'+field.name+'<select name="'+inputName+'">'+option("","Select "+field.name,selectedValue||"")+
     choices.map(choice=>option(choice.id,choice.name,selectedValue)).join("")+'</select></label>'+
     (group.grouper==="assignedArea"&&selectedValue&&!choices.some(choice=>choice.id===selectedValue)?
@@ -852,7 +867,7 @@ function staffForm(group,item,roster) {
       record.securityTeam=team;
     }
     if(stationTransfer&&value!==selectedValue) {
-      await saveStaffStationTransfer(item,record,data.get("stationMonth"),value);
+      await saveStaffStationTransfer(item,record,data.get("stationMonth"),value,roster?.station);
     } else {
       if(stationTransfer) record.stationId=item.stationId;
       if(roster?.save) await roster.save(record);
