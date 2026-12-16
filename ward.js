@@ -279,7 +279,8 @@ function wardSchedule(model) {
       code:incoming.get(date)?.code||"",dutyRole:incoming.get(date)?.dutyRole,sourceId:incoming.get(date)?.id
     })),hours:"—",excess:"—"});
   }
-  return {month:model.month,days,rows,working,rowGroups,module:model.config.heading,nameHeading:"NAME",filename:model.config.filename,pdfRowHeight:26};
+  const totalUnit=[securityConfig,institutionalConfig,institutionalWardConfig].includes(model.config)?"d":"h";
+  return {month:model.month,days,rows,working,rowGroups,totalUnit,module:model.config.heading,nameHeading:"NAME",filename:model.config.filename,pdfRowHeight:26};
 }
 async function drawWard(token,config=wardConfig) {
   const model=await wardSnapshot(wardMonth,config);
@@ -297,7 +298,7 @@ async function drawWard(token,config=wardConfig) {
   }
   const staffById=index(staff), cells=index(model.cells), groups=employeeGroups();
   const incomingById=index(model.incoming);
-  const {days,rows,working,rowGroups}=wardSchedule(model);
+  const {days,rows,working,rowGroups,totalUnit}=wardSchedule(model);
   const borderRows=Object.keys(rowGroups).map(group=>{
     const people=rows.filter(row=>row.record.group===group);
     if(!people.length) return "";
@@ -328,7 +329,7 @@ async function drawWard(token,config=wardConfig) {
             '" aria-label="'+html(row.name+", "+dateLabel(date)+(cell.code?", "+cell.code:"")+(label?", "+label:"")+(isLocked?", OT locked":""))+
             '"'+(isLocked?" disabled":"")+'>'+mark+'</button></td>';
         }).join("")+
-        '<td class="resident-total">'+row.hours+'</td>'+dutyBalanceCell(row.excess,"ward-excess")+'</tr>';
+        '<td class="resident-total">'+dutyScheduleTotal(row.hours,totalUnit)+'</td>'+dutyBalanceCell(dutyScheduleTotal(row.excess,totalUnit),"ward-excess")+'</tr>';
     }).join("")+'</tbody>';
   }).join("");
   root.innerHTML='<div class="tools schedule-tools"><label>Saved month and year<select id="ward-month">'+
@@ -340,7 +341,7 @@ async function drawWard(token,config=wardConfig) {
     '<div class="table-wrap resident-scroll" tabindex="0" role="region" aria-label="Scrollable duty schedule">'+
     '<table class="resident-grid ward-grid" aria-label="'+html(monthLabel(month))+' duty roster"><thead><tr>'+
     '<th scope="col" class="resident-name">NAME</th>'+days.map(date=>'<th scope="col" data-schedule-date="'+date+'"'+scheduleDateAttributes(date)+'>'+
-    Number(date.slice(-2))+'</th>').join("")+'<th scope="col" class="resident-total">Total <small>(h)</small></th><th scope="col" class="resident-total">Excess <small>(h)</small></th></tr></thead>'+
+    Number(date.slice(-2))+'</th>').join("")+'<th scope="col" class="resident-total">Total <small>('+totalUnit+')</small></th><th scope="col" class="resident-total">Excess <small>('+totalUnit+')</small></th></tr></thead>'+
     borderRows+dailyShiftSummary(days,Object.entries(rowGroups).map(([group,label])=>({
       label,people:rows.filter(row=>row.record.group===group)
     })),(row,date,index)=>row.cells[index].coveringModule?"":row.cells[index].code)+'</table></div>'+

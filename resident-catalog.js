@@ -168,10 +168,11 @@ function residentPrintPage(data,rows,height,scale,logos,summary=false,signOff=fa
   });
   const totalX=margin+full-totalWidth-excessWidth;
   box(totalX,y,totalWidth,header,"#eaf0ed");
-  label("Total (h)",totalX+totalWidth/2,y+header/2,9);
+  const totalUnit=data.totalUnit||"h";
+  label("Total ("+totalUnit+")",totalX+totalWidth/2,y+header/2,9);
   if(showExcess) {
     box(totalX+totalWidth,y,excessWidth,header,"#eaf0ed");
-    label("Excess (h)",totalX+totalWidth+excessWidth/2,y+header/2,9);
+    label("Excess ("+totalUnit+")",totalX+totalWidth+excessWidth/2,y+header/2,9);
   }
   y+=header;
   for(const row of rows) {
@@ -189,10 +190,10 @@ function residentPrintPage(data,rows,height,scale,logos,summary=false,signOff=fa
       label(printedCode(cell.code||(row.record.group==="temporaryCoverage"?"":"X"),data.coded),x+width/2,y+row.height/2,9,{max:width-3,color:!cell.code||cell.code==="X"?"#8c9a92":undefined});
     });
     box(totalX,y,totalWidth,row.height,"#f0f3f1");
-    label(row.hours,totalX+totalWidth/2,y+row.height/2,10,{max:totalWidth-5});
+    label(dutyScheduleTotal(row.hours,totalUnit),totalX+totalWidth/2,y+row.height/2,10,{max:totalWidth-5});
     if(showExcess) {
       box(totalX+totalWidth,y,excessWidth,row.height,"#f0f3f1");
-      label(row.excess,totalX+totalWidth+excessWidth/2,y+row.height/2,10,{max:excessWidth-5});
+      label(dutyScheduleTotal(row.excess,totalUnit),totalX+totalWidth+excessWidth/2,y+row.height/2,10,{max:excessWidth-5});
     }
     y+=row.height;
   }

@@ -33,6 +33,7 @@ function scheduleWorkingDays(month) {
   return {count:hours/workingDayHours,hours};
 }
 const workingDaysHeading=work=>work.count+" Working "+(work.count===1?"Day":"Days")+" · "+work.hours+" h";
+const dutyScheduleTotal=(value,unit)=>unit==="d"&&typeof value==="number"?dutyHoursBalance(value/8,0):value;
 const dutyHoursBalance=(hours,required)=>Number((hours-required).toFixed(6));
 const excessHours=(hours,work)=>Math.max(0,dutyHoursBalance(hours,work.hours));
 const dutyBalanceCell=(balance,kind)=>'<td class="resident-total '+kind+(balance<0?' duty-shortfall':"")+'">'+balance+'</td>';
