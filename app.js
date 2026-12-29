@@ -828,6 +828,13 @@ function selectedEmploymentStatus(data) {
   if(status&&!employmentStatuses.includes(status)) throw Error("Choose an employment status from the list.");
   return status;
 }
+function staffNameKey(person) {
+  return fullName(person).normalize("NFKC").trim().replace(/\s+/g," ").toLowerCase();
+}
+function matchingStaffRecord(person,employees) {
+  const name=staffNameKey(person);
+  return employees.some(employee=>employee.id!==person.id&&employee.group===person.group&&staffNameKey(employee)===name);
+}
 function staffForm(group,item,roster) {
   const effectiveMonth=roster?.month||today().slice(0,7);
   const stationTransfer=!!item&&group.grouper==="stationId"&&!roster?.fixed;
@@ -872,7 +879,15 @@ function staffForm(group,item,roster) {
     } else {
       if(stationTransfer) record.stationId=item.stationId;
       if(roster?.save) await roster.save(record);
-      else await write("Staff",record);
+      else if(group.grouper==="stationId"&&(!item||staffNameKey(item)!==staffNameKey(record))) {
+        await transact(["Staff"],"readwrite",async table=>{
+          const staff=table("Staff");
+          if(matchingStaffRecord(record,await request(staff.getAll()))) {
+            throw Error("An employee with this name already exists. Open the existing employee to change their station.");
+          }
+          await request(staff.put(record));
+        });
+      } else await write("Staff",record);
     }
     const addAnother=submitter?.hasAttribute("data-save-and-add")&&dialog.open;
     dialog.close();

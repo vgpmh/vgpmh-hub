@@ -506,8 +506,7 @@ function wardCreateStaff(month,config) {
           request(table(wardMonthStore).get(monthId)),request(roster.index("month").getAll(monthId)),request(staff.getAll())
         ]);
         if(!schedule||!config.eligible(person)) throw Error("This employee or schedule is no longer eligible.");
-        const name=record=>fullName(record).normalize("NFKC").toLowerCase();
-        if(employees.some(employee=>employee.group===person.group&&name(employee)===name(person))) {
+        if(matchingStaffRecord(person,employees)) {
           throw Error("An employee with this name already exists in this employee group.");
         }
         await request(staff.add(person));
@@ -699,7 +698,13 @@ async function saveStaffStationTransfer(original,record,effective,stationId,rost
     const current=await request(staff.get(original.id));
     if(JSON.stringify(current)!==JSON.stringify(original)) throw Error("The employee record changed. Reopen the editor and try again.");
     const updated={...record,stationId:current.stationId,stationHistory:{...current.stationHistory,[effective]:stationId}};
-    const months=await request(table(wardMonthStore).getAll());
+    const [months,employees]=await Promise.all([
+      request(table(wardMonthStore).getAll()),request(staff.getAll())
+    ]);
+    const staffById=index(employees);
+    if(staffNameKey(updated)!==staffNameKey(current)&&matchingStaffRecord(updated,employees)) {
+      throw Error("An employee with this name already exists. Open the existing employee to change their station.");
+    }
     const byMonth=new Map(months.map(month=>[month.id,month]));
     for(const month of months) {
       const calendar=month.calendarId||month.id;
@@ -708,15 +713,23 @@ async function saveStaffStationTransfer(original,record,effective,stationId,rost
       const source=findStation(rosterStation||previous);
       const destination=findStation(next);
       if(!source||!destination||source.id===destination.id||(month.moduleId||"ward")!==source.id) continue;
-      const rowId=wardRosterId(month.id,current.id);
-      const row=await request(roster.get(rowId));
+      const sourceRows=(await request(roster.index("month").getAll(month.id))).filter(row=>row.staffId===current.id);
+      const [row]=sourceRows;
       if(!row) continue;
       const target=byMonth.get(wardStoredId(destination,calendar));
       const shifts=(await request(cells.index("month").getAll(month.id))).filter(cell=>cell.staffId===current.id);
       if(!target&&shifts.length) throw Error("Create the destination schedule for "+calendar+" before transferring existing shifts.");
       if(target) {
-        const targetRow=wardRosterId(target.id,current.id);
-        if(!await request(roster.get(targetRow))) await request(roster.add({...row,id:targetRow,monthId:target.id}));
+        const targetRows=await request(roster.index("month").getAll(target.id));
+        if(matchingStaffRecord(updated,targetRows.map(row=>staffById.get(row.staffId)).filter(Boolean))) {
+          throw Error("The destination roster has a different employee record with this name for "+calendar+". Review both employee records before transferring.");
+        }
+        const existingRows=targetRows.filter(row=>row.staffId===current.id);
+        if(existingRows.length>1) throw Error("The destination has multiple roster rows for this employee in "+calendar+". Review them before transferring.");
+        if(!existingRows.length) {
+          const order=Math.max(-1,...targetRows.map(item=>item.order??-1))+1;
+          await request(roster.add(newWardRosterRow(destination,target.id,updated,order)));
+        }
         const movedShifts=await Promise.all(shifts.map(async shift=>{
           const id=wardCellId(shift.date,current.id,destination.id);
           const [,existing]=await Promise.all([
@@ -733,7 +746,7 @@ async function saveStaffStationTransfer(original,record,effective,stationId,rost
           ...shifts.map(shift=>request(cells.delete(shift.id)))
         ]);
       }
-      await request(roster.delete(rowId));
+      await Promise.all(sourceRows.map(row=>request(roster.delete(row.id))));
     }
     await request(staff.put(updated));
   });
