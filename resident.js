@@ -7,11 +7,11 @@ const residentRowId=(monthId,doctorId)=>monthId+"|"+doctorId;
 const residentCellId=(date,doctorId)=>date+"|"+doctorId;
 const residentDays=month=>dateGrid(month).filter(Boolean);
 const residentHeading=month=>months[month.month-1].toUpperCase()+" 1–"+residentDays(month).length+", "+month.year;
-async function residentSnapshot(preferredMonth=residentMonth) {
+async function residentSnapshot(preferredMonth=residentMonth,exact=false) {
   return transact(residentStores,"readonly",async table=>{
     const [doctors,codes,months]=await Promise.all(residentStores.slice(0,3).map(store=>request(table(store).getAll())));
     months.reverse();
-    const month=months.find(item=>item.id===preferredMonth)||months[0];
+    const month=months.find(item=>item.id===preferredMonth)||(exact?undefined:months[0]);
     const [roster,assignments]=month?await Promise.all([residentRosterStore,residentAssignmentsStore].map(store=>
       request(table(store).index("month").getAll(month.id)))):[[],[]];
     return {doctors:doctors.sort(ordered),codes,months,month,roster,assignments};
@@ -78,13 +78,14 @@ async function setResidentCell(monthId,date,doctorId,codeId) {
   });
 }
 async function drawResident(token) {
-  const model=await residentSnapshot();
+  const preferred=residentMonth||today().slice(0,7);
+  const model=await residentSnapshot(preferred,true);
   const locked=model.month?await lockedDutyIds(residentAssignmentsStore,model.month.id):new Set();
   if(token!==drawId) return;
-  residentMonth=model.month?.id||"";
+  residentMonth=preferred;
   main.innerHTML=page("Resident on Duty","Manage monthly resident rosters and duty assignments.",
     '<button id="resident-new" class="primary">＋ New Schedule</button>')+'<div id="resident-content"></div>';
-  $("#resident-new").onclick=()=>residentNewMonth();
+  $("#resident-new").onclick=()=>residentNewMonth(residentMonth);
   drawResidentSchedule(model,locked);
 }
 function residentNewMonth(monthId) {
@@ -162,7 +163,8 @@ function drawResidentSchedule(model,locked) {
   const root=$("#resident-content");
   const {month,months,doctors,codes,assignments}=model;
   if(!month) {
-    root.innerHTML='<section class="empty"><h2>No resident schedules yet</h2><p>Choose New Schedule to start with the active resident roster.</p></section>';
+    root.innerHTML='<div class="tools schedule-tools">'+savedSchedulePicker("resident-month","Saved resident month and year",months,residentMonth)+'</div>'+missingMonthlySchedule(residentMonth);
+    $("#resident-month").onchange=event=>navigateView("Resident on Duty",event.target.value).catch(report);
     return;
   }
   const days=residentDays(month), codeById=index(codes), docById=index(doctors), cellById=index(assignments);
@@ -200,7 +202,7 @@ function drawResidentSchedule(model,locked) {
     '<button id="resident-summary-png">Export Resident Summary PNG</button></div></div>'+
     '<div class="monthly-hours-summary">'+table(summaryHeaders,summaryRows.map(row=>row.map(html)))+'</div>'+
     (!summaryRows.length?'<p class="muted">No assignments to summarize.</p>':"")+'</section>';
-  $("#resident-month").onchange=e=>{residentMonth=e.target.value;refresh().catch(report);};
+  $("#resident-month").onchange=event=>navigateView("Resident on Duty",event.target.value).catch(report);
   $("#resident-add").onclick=()=>residentAddDoctor(model);
   for(const button of root.querySelectorAll("[data-edit-resident]")) {
     button.onclick=()=>residentDoctorForm(docById.get(button.dataset.editResident));

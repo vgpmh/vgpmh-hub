@@ -32,13 +32,43 @@ const radiologyConfig={
   eligible:person=>person.group==="RadiologicTechnologists"
 };
 groupSchedules.set(radiologyConfig.id,radiologyConfig);
-const cashierAdminGroups={cashier:"Cashier",otherAdmin:"Other Admin"};
+const cashierOffices={
+  humanResources:"Human Resource Office",supply:"Supply Office",administrativeOfficer:"Administrative Officer",
+  medicalSocialServices:"Medical Social Services",disbursement:"Disbursement",bookkeeper:"Bookkeeper",
+  liaison:"Liaison",computerOperator:"Computer Operator"
+};
+const cashierAdminGroups={cashier:"Cashier",...cashierOffices,otherAdmin:"Other Admin"};
+const defaultAdminOffices=Object.entries(cashierOffices).map(([key,name],order)=>({id:"admin-office-"+key,name,order}));
+function withDefaultAdminOffices(sections) {
+  const names=new Set(sections.map(section=>section.name.trim().toLowerCase()));
+  const ids=new Set(sections.map(section=>section.id));
+  return [...sections,...defaultAdminOffices.filter(section=>!ids.has(section.id)&&!names.has(section.name.toLowerCase()))];
+}
+function cashierOfficeChoices() {
+  const names=new Set(Object.values(cashierAdminGroups).map(name=>name.toLowerCase()));
+  return adminSections.filter(section=>section.cashierOffice||names.has(section.name.trim().toLowerCase()));
+}
+async function saveDefaultAdminOffice(table,person) {
+  const office=defaultAdminOffices.find(section=>section.id===person.sectionId);
+  if(office&&!await request(table("AdminSections").get(office.id))) {
+    await request(table("AdminSections").add(office));
+  }
+}
+function cashierRosterRows(roster,staff) {
+  const people=index(staff);
+  return roster.map(row=>({...row,group:cashierAdminGroup(people.get(row.staffId))||row.group}));
+}
 function adminRosterGroup(person,groups) {
-  if(person.group!=="Admin") return;
+  if(person?.group!=="Admin") return;
   const name=adminSections.find(section=>section.id===person.sectionId)?.name.trim().toLowerCase();
   return Object.keys(groups).find(key=>groups[key].toLowerCase()===name);
 }
-const cashierAdminGroup=person=>adminRosterGroup(person,cashierAdminGroups);
+function cashierAdminGroup(person) {
+  if(person?.group!=="Admin") return;
+  const preset=adminRosterGroup(person,cashierAdminGroups);
+  if(preset) return preset;
+  return adminSections.find(section=>section.id===person.sectionId&&section.cashierOffice)?.id;
+}
 const cashierAdminConfig={
   id:"group:CashierAdminOffice",view:"group:CashierAdminOffice",label:"Cashier/Admin Office",
   parent:"Admin",groups:cashierAdminGroups,heading:"CASHIER / ADMIN OFFICE",
@@ -157,6 +187,11 @@ function rosterGroup(config,person) {
   return config.rosterGroup?config.rosterGroup(person):person.group;
 }
 function wardRosterGroups(config,roster) {
+  if(config===cashierAdminConfig) {
+    const used=new Set(roster.map(row=>row.group));
+    const offices=adminSections.filter(section=>section.cashierOffice&&used.has(section.id));
+    return {...cashierAdminGroups,...Object.fromEntries(offices.map(section=>[section.id,section.name]))};
+  }
   return roster.some(row=>row.group==="RespiratoryTherapist")?
     {...config.groups,RespiratoryTherapist:"Respiratory Therapists"}:config.groups;
 }
@@ -217,11 +252,11 @@ function wardOrder(a,b) {
 function assignedWardStaff(staff,config,month=today().slice(0,7)) {
   return staff.filter(item=>item.active&&eligibleWardStaff(config,{...item,stationId:staffStationForMonth(item,month)})).sort(wardOrder);
 }
-async function wardSnapshot(preferred=wardMonth,config=wardConfig) {
+async function wardSnapshot(preferred=wardMonth,config=wardConfig,exact=false) {
   return transact(wardStores,"readonly",async table=>{
     const [staff,savedMonths]=await Promise.all([request(table("Staff").getAll()),request(table(wardMonthStore).getAll())]);
     const months=savedMonths.filter(item=>(item.moduleId||"ward")===config.id).map(item=>({...item,storageId:item.id,id:item.calendarId||item.id})).sort((a,b)=>b.id.localeCompare(a.id));
-    const month=months.find(item=>item.id===preferred)||months[0];
+    const month=months.find(item=>item.id===preferred)||(exact?undefined:months[0]);
     const [roster,cells]=month?await Promise.all([wardRosterStore,wardCellsStore].map(store=>
       request(table(store).index("month").getAll(wardMonthKey(month))))):[[],[]];
     const incoming=month&&config.parent==="Nursing"?
@@ -252,14 +287,20 @@ const wardDutyRoles={
   training:{label:"Training/Seminar",color:"#d9dde0"},
   woundCare:{label:"Wound Care Nurse",color:"#d9c9f4"}
 };
+function visibleWardRoster(model) {
+  const staff=index(model.staff);
+  const visible=record=>staff.get(record.staffId)?.active!==false;
+  return {...model,roster:model.roster.filter(visible),cells:model.cells.filter(visible),incoming:model.incoming.filter(visible)};
+}
 function wardSchedule(model) {
   const days=dateGrid(model.month).filter(Boolean);
   const staff=index(model.staff), cells=index(model.cells);
   const working=scheduleWorkingDays(model.month);
-  const rowGroups={...wardRosterGroups(model.config,model.roster)};
+  const roster=model.config===cashierAdminConfig?cashierRosterRows(model.roster,model.staff):model.roster;
+  const rowGroups={...wardRosterGroups(model.config,roster)};
   if(model.incoming.length) rowGroups.temporaryCoverage="Temporary Coverage";
   const groupOrder=Object.keys(rowGroups);
-  const rows=model.roster.slice().sort((a,b)=>
+  const rows=roster.slice().sort((a,b)=>
     groupOrder.indexOf(a.group)-groupOrder.indexOf(b.group)||
     compareEmploymentStatus(staff.get(a.staffId),staff.get(b.staffId))||a.order-b.order).map(record=>{
     const item=staff.get(record.staffId);
@@ -283,17 +324,19 @@ function wardSchedule(model) {
   return {month:model.month,days,rows,working,rowGroups,totalUnit,module:model.config.heading,nameHeading:"NAME",filename:model.config.filename,pdfRowHeight:26};
 }
 async function drawWard(token,config=wardConfig) {
-  const model=await wardSnapshot(wardMonth,config);
+  const preferred=wardMonth||today().slice(0,7);
+  const model=visibleWardRoster(await wardSnapshot(preferred,config,true));
   const locked=model.month?await lockedDutyIds(wardCellsStore,model.month.id):new Set();
   if(token!==drawId) return;
-  wardMonth=model.month?.id||"";
+  wardMonth=preferred;
   main.innerHTML=page(html(config.label),"Manage the monthly staff duty schedule.",
     '<button id="ward-new" class="primary">＋ New Schedule</button>')+'<div id="ward-content"></div>';
-  $("#ward-new").onclick=()=>wardNewMonth(config);
+  $("#ward-new").onclick=()=>wardNewMonth(config,wardMonth);
   const root=$("#ward-content");
   const {month,months,staff,roster}=model;
   if(!month) {
-    root.innerHTML='<section class="empty"><h2>No schedules yet</h2><p>Choose New Schedule to start a monthly roster.</p></section>';
+    root.innerHTML='<div class="tools schedule-tools">'+savedSchedulePicker("ward-month","Saved month and year",months,wardMonth)+'</div>'+missingMonthlySchedule(wardMonth);
+    $("#ward-month").onchange=event=>navigateView(config.view||wardModule,event.target.value).catch(report);
     return;
   }
   const staffById=index(staff), cells=index(model.cells), groups=employeeGroups();
@@ -353,11 +396,12 @@ async function drawWard(token,config=wardConfig) {
   const scroll=$(".resident-scroll",root);
   if(wardScroll.id===wardMonthKey(month)) scroll.scrollLeft=wardScroll.left;
   scroll.onscroll=()=>{wardScroll={id:wardMonthKey(month),left:scroll.scrollLeft};};
-  $("#ward-month").onchange=event=>{wardMonth=event.target.value;refresh().catch(report);};
+  $("#ward-month").onchange=event=>navigateView(config.view||wardModule,event.target.value).catch(report);
   $("#ward-add").onclick=()=>wardAddStaff(month,staff,roster,config);
   for(const button of root.querySelectorAll("[data-edit-staff]")) button.onclick=()=>{
     const id=button.dataset.editStaff, person=staffById.get(id);
     if(config===securityConfig||config.encoder) editWardRosterStaff(config,groups.get(person.group),person,roster.find(row=>row.staffId===id));
+    else if(config===cashierAdminConfig) staffForm({...groups.get(person.group),cashierOffice:true},person,{editing:true});
     else staffForm(groups.get(person.group),person,{editing:true,month:month.id,station:wardRosterStation(config)});
   };
   for(const button of root.querySelectorAll("[data-ward-date]")) button.onclick=()=>{
@@ -384,15 +428,14 @@ async function drawWard(token,config=wardConfig) {
       const saved=await wardSnapshot(month.id,config);
       if(saved.month?.id!==month.id) throw Error("This schedule is no longer available.");
       const signOff=format==="pdf"?await pdfSignatories(config.id):null;
-      const schedule=wardSchedule(saved);
+      const schedule=wardSchedule(visibleWardRoster(saved));
       const rows=schedule.rows.map(row=>{
         const coverage=row.cells.flatMap((cell,i)=>{
           const target=scheduleModuleEntries().find(module=>module.id===cell.coveringModule);
           return target?[Number(schedule.days[i].slice(-2))+" → "+target.label]:[];
         });
         const name=[row.name,row.post,coverage.length?"Covering "+coverage.join(", "):""].filter(Boolean).join(" · ");
-        const cells=coded&&usesAdminA8(config)?row.cells.map(cell=>cell.code==="A"?{...cell,code:"A8"}:cell):row.cells;
-        return {...row,name,cells};
+        return {...row,name};
       });
       const dutyRoles=format==="png"&&hasWardDutyRoles(config)?wardDutyRoles:null;
       await exportHorizontalSchedule(format,{...schedule,rows,signOff,coded,dutyRoles});
@@ -500,7 +543,9 @@ function wardCreateStaff(month,config) {
   function open(choice) {
     staffForm(choice.group,choice.preset,{fixed:choice.fixed,async save(person) {
       const monthId=wardMonthKey(month);
-      await transact(["Staff",wardMonthStore,wardRosterStore],"readwrite",async table=>{
+      const stores=["Staff",wardMonthStore,wardRosterStore];
+      if(config===cashierAdminConfig) stores.push("AdminSections");
+      await transact(stores,"readwrite",async table=>{
         const staff=table("Staff"), roster=table(wardRosterStore);
         const [schedule,rows,employees]=await Promise.all([
           request(table(wardMonthStore).get(monthId)),request(roster.index("month").getAll(monthId)),request(staff.getAll())
@@ -509,6 +554,7 @@ function wardCreateStaff(month,config) {
         if(matchingStaffRecord(person,employees)) {
           throw Error("An employee with this name already exists in this employee group.");
         }
+        if(config===cashierAdminConfig) await saveDefaultAdminOffice(table,person);
         await request(staff.add(person));
         await request(roster.add(newWardRosterRow(config,monthId,person,Math.max(-1,...rows.map(row=>row.order))+1)));
       });
@@ -539,7 +585,7 @@ function wardEditCell(month,date,person,assignment,config,receivingConfig) {
   }
   modal(fullName(person),'<p class="muted">'+dateLabel(date)+'</p>'+
     form('<label>Schedule code<select name="code">'+option("","No schedule code",assignment?.code||"")+
-      [...choices].map(([code,label])=>option(code,label,assignment?.code)).join("")+
+      [...choices].map(([code,label])=>option(code,Object.hasOwn(exportCodes,code)?label+" · PDF code "+exportCodes[code]:label,assignment?.code)).join("")+
       '</select></label>'+(showRoles?
         '<label>Duty role (PNG export)<select name="dutyRole">'+option("","No color",assignment?.dutyRole||"")+
         Object.entries(wardDutyRoles).map(([id,role])=>option(id,role.label,assignment?.dutyRole)).join("")+
@@ -610,8 +656,9 @@ async function wardDashboardModels(monthId) {
 
 async function wardDashboardFeed(date,config,models) {
   const model=models?(models.get(config.id)||{roster:[],cells:[],incoming:[]}):await wardSnapshot(date.slice(0,7),config);
-  const duty=wardDutyForDate(model,date);
-  return Object.entries({...wardRosterGroups(config,model.roster),...(model.incoming.some(cell=>cell.date===date)?{temporaryCoverage:"Temporary Coverage"}:{})}).map(([group,label])=>({
+  const schedule=config===cashierAdminConfig&&model.staff?{...model,roster:cashierRosterRows(model.roster,model.staff)}:model;
+  const duty=wardDutyForDate(schedule,date);
+  return Object.entries({...wardRosterGroups(config,schedule.roster),...(duty.some(item=>item.group==="temporaryCoverage")?{temporaryCoverage:"Temporary Coverage"}:{})}).map(([group,label])=>({
     hideMetric:(config.encoder&&group==="unassigned")||(config===institutionalConfig&&group==="Unassigned"),
     label:(config===institutionalWardConfig||config===institutionalConfig)&&group!=="Unassigned"?
       "Institutional Worker "+label:label,category:config.dashboardCategory,totalLabel:config.dashboardCategory?"Total "+config.dashboardCategory:undefined,people:duty.filter(item=>item.group===group).map(({person,code,record})=>({
@@ -639,11 +686,6 @@ registerDashboardSchedule(securityConfig.id,async (date,models)=>{
 });
 registerDashboardSchedule(institutionalConfig.id,(date,models)=>wardDashboardFeed(date,institutionalConfig,models));
 registerDashboardSchedule(institutionalWardConfig.id,(date,models)=>wardDashboardFeed(date,institutionalWardConfig,models));
-
-function usesAdminA8(config) {
-  return config.parent==="Admin"&&!config.encoder&&
-    ![securityConfig.id,institutionalConfig.id,institutionalWardConfig.id].includes(config.id);
-}
 
 function wardShiftInterval(cell) {
   if(!wardShiftHours(cell.code)) return null;

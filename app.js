@@ -2,12 +2,14 @@
 "use strict";
 const $=(selector,root=document)=>root.querySelector(selector);
 const main=$("#main"), dialog=$("#dialog");
+const hubSkeleton=$(".hub-skeleton",main).cloneNode(true);
 const hospital="VALENTINA GALIDO PLAZA MEMORIAL HOSPITAL";
 const weekdays=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 const months=Array.from({length:12},(_,i)=>new Date(2026,i,1).toLocaleString("en",{month:"long"}));
 const pad=n=>String(n).padStart(2,"0");
 const dateKey=date=>date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate());
-const today=()=>dateKey(new Date());
+const manilaDayFormat=new Intl.DateTimeFormat("sv-SE",{dateStyle:"short",timeZone:"Asia/Manila"});
+const today=()=>manilaDayFormat.format(new Date());
 const dateLabel=date=>new Date(date+"T12:00:00").toLocaleDateString("en-PH",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
 const monthLabel=month=>months[month.month-1]+" "+month.year;
 const html=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch]);
@@ -30,7 +32,7 @@ function dailyShiftSummary(days,groups,codeAt) {
           entries.map(([code,count])=>'<span'+(code==="X"?' class="off-duty-mark"':'')+'>'+count+' '+html(code)+'</span>').join("")+'</td>';
       }).join("")+'<td class="resident-total" colspan="2"></td></tr>').join("")+'</tfoot>';
 }
-const rosterCellMark=code=>!code||code==="X"?'<span class="off-duty-mark" aria-hidden="true">X</span>':html(code);
+const rosterCellMark=code=>code==="X"?'<span class="off-duty-mark" aria-hidden="true">X</span>':html(code);
 let employeeTabPlacements=new Map();
 let docList=[], specList=[], codeList=[], monthList=[], docMap, specMap, codeMap, staffList=[], customGroups=[], nurseStations=[], adminSections=[], departments=[], securityPosts=[];
 let drawId=0, toastTimer;
@@ -152,7 +154,7 @@ async function refresh() {
   [docList,specList,codeList,monthList]=[d.sort(ordered),s,c,m.reverse()];
   nurseStations=stations.sort((a,b)=>a.order-b.order);
   securityPosts=posts.sort((a,b)=>a.order-b.order);
-  adminSections=sections.sort((a,b)=>a.order-b.order);
+  adminSections=withDefaultAdminOffices(sections).sort((a,b)=>a.order-b.order);
   departments=departmentList.sort((a,b)=>a.order-b.order);
   staffList=staff.sort(ordered);
   employeeTabPlacements=new Map(groups.filter(item=>item.employeeTabPlacement).map(item=>[item.employeeTabPlacement,item.destination]));
@@ -172,7 +174,7 @@ async function refresh() {
   if(view==="Employees"){drawEmployees();return;}
   if(view==="Resident on Duty"){await drawResident(token);return;}
   if(view===wardModule||groupSchedules.has(view)){await drawWard(token,groupSchedules.get(view));return;}
-  if(!monthList.some(month=>month.id===selectedMonth)) selectedMonth=monthList[0]?.id||"";
+  selectedMonth ||= today().slice(0,7);
   const id=view==="Dashboard"?selectedDate.slice(0,7):selectedMonth;
   const onDashboard=view==="Dashboard";
   const wardModels=onDashboard?wardDashboardModels(id):null;
@@ -200,9 +202,20 @@ async function navigateView(nextView,month,missingSchedule=false) {
       default: if(groupSchedules.has(nextView)) wardMonth=currentMonth;
     }
   }
+  if(nextView!==view||month) main.replaceChildren(hubSkeleton.cloneNode(true));
   view=nextView;
   window.scrollTo(0,0);
-  await refresh();
+  const load=refresh();
+  const token=drawId;
+  try {
+    await load;
+  } catch(error) {
+    if(token===drawId) {
+      main.innerHTML='<div class="empty"><h2>Unable to load this page</h2><button type="button" id="retry-view">Try again</button></div>';
+      $("#retry-view").onclick=()=>navigateView(nextView,month,missingSchedule).catch(report);
+    }
+    throw error;
+  }
   if(missingSchedule&&view===nextView) {
     if(nextView==="Medical Specialists") newMonth(month);
     else if(nextView==="Resident on Duty") residentNewMonth(month);
@@ -322,13 +335,26 @@ function schedulePersonButton(id,name,type) {
   return '<button type="button" class="schedule-person" data-edit-'+type+'="'+html(id)+
     '" aria-label="'+html("Edit "+name)+'"><span class="schedule-person-label">'+html(name)+'</span></button>';
 }
+function savedSchedulePicker(id,label,saved,selected) {
+  const options=saved.map(item=>option(item.id,monthLabel(item),selected));
+  if(!saved.some(item=>item.id===selected)) options.unshift(option(selected,monthLabelFromId(selected)+" (no schedule)",selected));
+  return '<label>'+label+'<select id="'+id+'">'+options.join("")+'</select></label>';
+}
+function monthLabelFromId(id) {
+  const [year,month]=id.split("-").map(Number);
+  return monthLabel({year,month});
+}
+function missingMonthlySchedule(id) {
+  return '<section class="empty"><h2>No schedule for '+html(monthLabelFromId(id))+'</h2><p>Choose New Schedule to start this month, or select a saved month.</p></section>';
+}
 function drawSchedule(entries) {
   const month=monthList.find(item=>item.id===selectedMonth);
   main.innerHTML=page("Medical Specialists","Create and maintain monthly duty schedules.",'<button id="schedule-add-doctor">＋ Add Doctor</button><button id="new-month" class="primary">＋ New Schedule</button>');
-  $("#new-month").onclick=()=>newMonth();
+  $("#new-month").onclick=()=>newMonth(selectedMonth);
   $("#schedule-add-doctor").onclick=()=>doctorForm();
   if(!month) {
-    main.insertAdjacentHTML("beforeend",'<section class="empty"><h2>No monthly schedules yet</h2><p>Choose New Schedule to create a blank calendar.</p></section>');
+    main.insertAdjacentHTML("beforeend",'<div class="tools schedule-tools">'+savedSchedulePicker("month-picker","Saved month and year",monthList,selectedMonth)+'</div>'+missingMonthlySchedule(selectedMonth));
+    $("#month-picker").onchange=event=>navigateView("Medical Specialists",event.target.value).catch(report);
     return;
   }
   const days=groupDates(entries);
@@ -366,7 +392,7 @@ function drawSchedule(entries) {
     '<section class="panel"><div class="tools summary-tools"><h2>MONTHLY SUMMARY OF DUTY HOURS</h2>'+
     '<div class="tools"><button id="summary-pdf">Summary PDF</button><button id="summary-png">Summary PNG</button></div></div>'+'<div class="monthly-hours-summary">'+table(summaryHeaders,totals.map((row,i)=>[i+1,...row.map(html)]))+'</div>'+
     (!totals.length?'<p class="muted">No assignments to summarize.</p>':"")+'</section>');
-  $("#month-picker").onchange=e=>{selectedMonth=e.target.value;refresh().catch(report);};
+  $("#month-picker").onchange=event=>navigateView("Medical Specialists",event.target.value).catch(report);
   for(const day of main.querySelectorAll(".day[data-date]")) day.onclick=()=>openDay(day.dataset.date).catch(report);
   for(const section of ["schedule","summary"]) {
     for(const type of section==="summary"?["pdf","png"]:["pdf","pdf-codes","png"]) $("#"+section+"-"+type).onclick=async e=>{
@@ -840,7 +866,8 @@ function staffForm(group,item,roster) {
   const stationTransfer=!!item&&group.grouper==="stationId"&&!roster?.fixed;
   const key=group.id||employeeTab;
   const addingToRoster=roster&&!roster.editing;
-  const field=staffFields[group.grouper];
+  const field=group.cashierOffice?{...staffFields.sectionId,name:"Office",records:cashierOfficeChoices,office:true}:staffFields[group.grouper];
+  const inlineReference=!roster?.fixed&&["sectionId","postId"].includes(group.grouper);
   const choices=field?.records?.(group);
   const inputName=({stationId:"station",sectionId:"section",departmentId:"department",postId:"post",position:"position",assignedArea:"assignedArea"})[group.grouper];
   const selectedValue=group.grouper==="assignedArea"?staffAssignedArea(item):stationTransfer?(roster?.station||staffStationForMonth(item,effectiveMonth)):item?.[group.grouper];
@@ -854,13 +881,13 @@ function staffForm(group,item,roster) {
     '<label>Last name<input name="last" maxlength="90" required value="'+html(item?.last)+'"></label></div>'+
     (roster?.team!==undefined?'<label>Team<select name="team">'+Object.entries(securityConfig.groups).map(([id,label])=>
       option(id,label,roster.team)).join("")+'</select></label>':"")+
-    (roster?.fixed?"":input)+(!roster?.fixed&&["sectionId","postId"].includes(group.grouper)?'<div><button type="button" data-add-admin-section aria-expanded="false" aria-controls="new-admin-section">＋ Add '+field.name+'</button></div>'+
+    (roster?.fixed?"":input)+(inlineReference?'<div><button type="button" data-add-admin-section aria-expanded="false" aria-controls="new-admin-section">＋ Add '+field.name+'</button></div>'+
       '<div id="new-admin-section" hidden><label>New '+field.name+'<input maxlength="100"></label>'+
       '<button type="button" data-save-admin-section>Save '+field.name+'</button><p class="error" role="alert" hidden></p></div>':"")+
     (stationTransfer?'<label>Station change effective month<input name="stationMonth" type="month" required value="'+html(effectiveMonth)+'"></label>':"")+
     employmentStatusField(item)+(addingToRoster?"":activeInput(item)),addingToRoster?"Save and Add to Roster":"Save employee",false,
     item||roster?"":'<button type="submit" data-save-and-add>Save and Add</button>'));
-  if(!roster?.fixed&&["sectionId","postId"].includes(group.grouper)) bindInlineReference(field,inputName);
+  if(inlineReference) bindInlineReference(field,inputName);
   bindForm(async (data,submitter)=>{
     const last=data.get("last").trim();
     if(!last) throw Error("Enter the employee’s last name.");
@@ -886,6 +913,11 @@ function staffForm(group,item,roster) {
             throw Error("An employee with this name already exists. Open the existing employee to change their station.");
           }
           await request(staff.put(record));
+        });
+      } else if(group.grouper==="sectionId"&&defaultAdminOffices.some(office=>office.id===record.sectionId)) {
+        await transact(["Staff","AdminSections"],"readwrite",async table=>{
+          await saveDefaultAdminOffice(table,record);
+          await request(table("Staff").put(record));
         });
       } else await write("Staff",record);
     }
@@ -946,15 +978,18 @@ function drawDatabaseLists() {
       referenceForm(list,list.records.find(record=>record.id===button.dataset.reference));
   }
 }
-function saveReference(store,input,item) {
+function saveReference(store,input,item,properties={}) {
   const name=input.trim().replace(/\s+/g," ");
   if(!name) throw Error("Enter a name.");
   const key=value=>value.normalize("NFKC").toLowerCase();
+  if(properties.cashierOffice&&cashierOfficeChoices().some(office=>key(office.name)===key(name))) {
+    throw Error("That name is already in the list.");
+  }
   return transact([store],"readwrite",async table=>{
     const records=table(store),all=await request(records.getAll());
     if(all.some(record=>record.id!==item?.id&&key(record.name)===key(name))) throw Error("That name is already in the list.");
     const order=item?.order??Math.max(-1,...all.map(record=>record.order??0))+1;
-    const record={id:item?.id||crypto.randomUUID(),name,order};
+    const record={...item,...properties,id:item?.id||crypto.randomUUID(),name,order};
     await request(records.put(record));
     return record;
   });
@@ -975,8 +1010,8 @@ function bindInlineReference(field,inputName) {
     save.disabled=true;
     error.hidden=true;
     try {
-      const record=await saveReference(field.store,name.value);
-      field.records().push(record);
+      const record=await saveReference(field.store,name.value,undefined,field.office?{cashierOffice:true}:{});
+      (field.office?adminSections:field.records()).push(record);
       const select=node.elements[inputName];
       select.add(new Option(record.name,record.id,true,true));
       name.value="";

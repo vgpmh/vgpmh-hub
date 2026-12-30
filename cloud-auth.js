@@ -3,20 +3,68 @@ const cloudProject="https://sjomyghgawyrtfegfbce.supabase.co";
 const cloudKey="sb_publishable_M2Ka_9hWapNgY5vP8X6J6w_Ec2vJrv-";
 const superadminEmail="vgpmh@admin.com";
 let cloudBase,hubPatchAvailable=true;
-let accessToken="",revision=0,cloudQueue=Promise.resolve(),cloudReady=false,cloudWritable=false;
+let accessToken="",refreshToken="",tokenExpiresAt=0,refreshInFlight;
+let revision=0,cloudQueue=Promise.resolve(),cloudReady=false,cloudWritable=false;
 
-async function cloudFetch(path,options={}) {
+async function cloudRequest(path,options,token="") {
   const response=await fetch(cloudProject+path,{...options,cache:"no-store",headers:{
     apikey:cloudKey,"Content-Type":"application/json",
-    ...(accessToken?{Authorization:"Bearer "+accessToken}:{}),...options.headers
+    ...(token?{Authorization:"Bearer "+token}:{}),...options.headers
   }});
   const data=await response.json().catch(()=>null);
   if(!response.ok) {
-    const error=Error(data?.msg||data?.message||"Supabase could not complete this request.");
-    error.code=data?.code;
+    const error=Error(data?.msg||data?.message||data?.error_description||"Supabase could not complete this request.");
+    error.code=data?.code||data?.error_code;
+    error.status=response.status;
     throw error;
   }
   return data;
+}
+function setCloudSession(session) {
+  accessToken=session?.access_token||"";
+  refreshToken=session?.refresh_token||"";
+  tokenExpiresAt=session?.expires_in?Date.now()+session.expires_in*1000:(session?.expires_at||0)*1000;
+}
+const sessionEnded=()=>Error("Your session ended. Note any unsaved changes, then sign out and sign in again.");
+function refreshCloudSession() {
+  if(refreshInFlight) return refreshInFlight;
+  if(!refreshToken) throw sessionEnded();
+  refreshInFlight=(async()=>{
+    try {
+      const session=await cloudRequest("/auth/v1/token?grant_type=refresh_token",{
+        method:"POST",body:JSON.stringify({refresh_token:refreshToken})
+      });
+      if(!session?.access_token||!session.refresh_token) throw sessionEnded();
+      setCloudSession(session);
+    } catch(error) {
+      if([400,401,403].includes(error.status)&&error.code!=="request_timeout") {
+        setCloudSession(null);
+        throw sessionEnded();
+      }
+      throw error;
+    } finally {
+      refreshInFlight=undefined;
+    }
+  })();
+  return refreshInFlight;
+}
+function expiredCloudToken(error) {
+  return error.status===401&&/\b(?:jwt|token)\b.*\bexpired\b|\bexpired\b.*\b(?:jwt|token)\b/i.test(error.message);
+}
+async function cloudFetch(path,options={}) {
+  if(path.startsWith("/auth/")) return cloudRequest(path,options);
+  if(!accessToken) throw sessionEnded();
+  if(refreshInFlight||(tokenExpiresAt&&Date.now()+30000>=tokenExpiresAt)) await refreshCloudSession();
+  const token=accessToken;
+  try {
+    return await cloudRequest(path,options,token);
+  } catch(error) {
+    if(!expiredCloudToken(error)) throw error;
+    if(accessToken===token||refreshInFlight) await refreshCloudSession();
+    if(!accessToken) throw sessionEnded();
+    try {return await cloudRequest(path,options,accessToken);}
+    catch(retryError) {if(expiredCloudToken(retryError)) throw sessionEnded();throw retryError;}
+  }
 }
 const readCloudState=async()=>{
   const rows=await cloudFetch("/rest/v1/hub_state?id=eq.true&select=revision,data");
@@ -203,10 +251,12 @@ cloudLogin.onsubmit=async event=>{
   const button=cloudLogin.querySelector("button.primary");
   button.disabled=true;
   cloudMessage.textContent="";
+  const skeleton=hubSkeleton.cloneNode(true);
+  cloudLogin.append(skeleton);
   try {
     const password=new FormData(cloudLogin).get("password");
     const session=await cloudFetch("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email:superadminEmail,password})});
-    accessToken=session.access_token;
+    setCloudSession(session);
     const record=await readCloudState();
     revision=record.revision;
     await openDatabase();
@@ -217,9 +267,9 @@ cloudLogin.onsubmit=async event=>{
       cloudImport.hidden=false;
     }
   } catch(error) {
-    accessToken="";
+    setCloudSession(null);
     cloudMessage.textContent=error.message;
-  } finally {button.disabled=false;}
+  } finally {skeleton.remove();button.disabled=false;}
 };
 cloudImport.onsubmit=async event=>{
   event.preventDefault();
@@ -244,6 +294,6 @@ document.getElementById("cloud-signout").onclick=async()=>{
     ));
     database.close();
   }
-  accessToken="";
+  setCloudSession(null);
   location.reload();
 };

@@ -159,4 +159,20 @@ dialog{width:min(580px,calc(100vw - 28px));max-height:90vh;border:1px solid var(
   }
 }
 
+.hub-skeleton{display:grid;gap:22px;padding-block:10px}
+.hub-skeleton-title,.hub-skeleton-cards span,.hub-skeleton-panel span{display:block;border-radius:8px;background:#e4ece6;animation:hub-loading 1.5s ease-in-out infinite alternate}
+.hub-skeleton-title{width:min(55%,260px);height:32px}
+.hub-skeleton-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.hub-skeleton-cards span{height:76px}
+.hub-skeleton-panel{display:grid;gap:13px;padding:18px;border:1px solid var(--line);border-radius:12px;background:white}
+.hub-skeleton-panel span{height:21px}
+.hub-skeleton-panel span:nth-child(2n){width:82%}
+#cloud-login .hub-skeleton{padding-block:0;gap:12px}
+#cloud-login .hub-skeleton-cards span{height:32px}
+#cloud-login .hub-skeleton-panel{display:none}
+@keyframes hub-loading{to{opacity:.48}}
+@media(prefers-reduced-motion:reduce){
+  .hub-skeleton-title,.hub-skeleton-cards span,.hub-skeleton-panel span{animation:none}
+}
+
 [hidden]{display:none!important}.cloud-access{max-width:430px;margin:8vh auto;padding:28px;display:grid;gap:14px;width:calc(100% - 32px)}.cloud-access p{margin:0}#cloud-login{margin-bottom:24px}#cloud-login[hidden]+.login-staffing{display:none}.login-staffing{width:min(1100px,calc(100% - 32px));margin:0 auto 32px}.login-staffing h2{font-size:18px;margin:0 0 12px}@media(max-width:540px){.login-staffing .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}.password-field{display:flex;gap:6px}.password-field input{flex:1;min-width:0}.password-field button{min-width:44px}
